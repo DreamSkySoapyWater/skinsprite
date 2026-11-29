@@ -81,6 +81,17 @@ func basePartName(name string) string {
 type SampleTable struct {
 	Cols []int
 	Rows []int
+	// FirstRowCols, when non-nil, replaces Cols for destination row 0 only.
+	//
+	// It exists because the torso's front face genuinely samples different
+	// columns on its topmost row. The reference reads
+	//   row 0 : -16,-15,-15,-14,-14,-11,-11,-10,-10   (face-relative)
+	//   row 1+: -16,-14,-13,-13,-12,-11,-10,-9,-9
+	// on an 8->10 column map, measured from a per-texel encoded capture. That is
+	// not an occlusion artefact: the values are stable across the whole row and
+	// the rows below are stable across the whole block. No single column map can
+	// express it, so the top row carries its own.
+	FirstRowCols []int
 }
 
 // GenerateIndexMap returns the first-pass index map that maps dstLen target
@@ -173,14 +184,18 @@ var measuredTables = map[SampleKey]SampleTable{
 	{Part: "body", Face: FaceFront, SrcW: 8, SrcH: 12, DstW: 10, DstH: 10}: {
 		Cols: []int{0, 1, 2, 3, 3, 4, 5, 6, 7, 7},
 		Rows: []int{0, 2, 3, 4, 5, 7, 8, 9, 10, 11},
+		// Measured: the torso's top row reads different columns. The capture
+		// gives -16,-15,-15,-14,-14,-11,-11,-10,-10 face-relative, which shifts
+		// to the 0-based values below. Reproduced exactly by the encoded probe.
+		FirstRowCols: []int{0, 1, 1, 2, 2, 5, 5, 6, 6, 7},
 	},
 	{Part: "body", Face: FaceSideA, SrcW: 4, SrcH: 12, DstW: 1, DstH: 9}: {
-		Cols: []int{2}, // the probe reads source column 2 in the surviving sliver
-		Rows: []int{1, 3, 4, 5, 6, 7, 9, 10, 11},
+		Cols: []int{0},
+		Rows: []int{0, 2, 3, 4, 5, 6, 8, 9, 10},
 	},
 	{Part: "body", Face: FaceSideB, SrcW: 4, SrcH: 12, DstW: 1, DstH: 9}: {
-		Cols: []int{2},
-		Rows: []int{1, 3, 4, 5, 6, 7, 9, 10, 11},
+		Cols: []int{0},
+		Rows: []int{0, 2, 3, 4, 5, 6, 8, 9, 10},
 	},
 
 	// Arms, 4 wide x 12 tall x 4 deep. Front and side report the same row map.
@@ -191,6 +206,7 @@ var measuredTables = map[SampleKey]SampleTable{
 		Rows: []int{0, 0, 3, 3, 4, 4, 8, 9, 10, 11},
 	},
 	{Part: "right_arm", Face: FaceSideA, SrcW: 4, SrcH: 12, DstW: 3, DstH: 10}: {
+		// Measured: the near arm side reads source columns 1..3, not 0..2.
 		Cols: []int{1, 2, 3},
 		Rows: []int{0, 0, 3, 3, 4, 4, 8, 9, 10, 11},
 	},
@@ -198,8 +214,15 @@ var measuredTables = map[SampleKey]SampleTable{
 		Cols: []int{0, 0, 1, 3},
 		Rows: []int{0, 0, 3, 3, 4, 4, 8, 9, 10, 11},
 	},
+	// The far arm shows only three columns in the standing layout (x19..21), so
+	// this table has three entries. Without it lookupTable sees a length
+	// mismatch and silently falls back to the generated map.
+	{Part: "left_arm", Face: FaceFront, SrcW: 4, SrcH: 12, DstW: 3, DstH: 10}: {
+		Cols: []int{0, 1, 3},
+		Rows: []int{0, 0, 3, 3, 4, 4, 8, 9, 10, 11},
+	},
 	{Part: "left_arm", Face: FaceSideB, SrcW: 4, SrcH: 12, DstW: 3, DstH: 10}: {
-		Cols: []int{1, 2, 3},
+		Cols: []int{0, 1, 2},
 		Rows: []int{0, 0, 3, 3, 4, 4, 8, 9, 10, 11},
 	},
 

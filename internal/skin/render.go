@@ -1154,8 +1154,14 @@ func blitFace(src, dst *image.NRGBA, f drawFace) {
 		if dy == 0 && f.overrideFirstRow {
 			gain = f.firstRowGain
 		}
+		// The torso's front face samples different columns on its top row; see
+		// SampleTable.FirstRowCols.
+		colMap := t.Cols
+		if dy == 0 && t.FirstRowCols != nil {
+			colMap = t.FirstRowCols
+		}
 		for dx := firstX; dx < lastX; dx++ {
-			col := t.Cols[dx]
+			col := colMap[dx]
 			if col < 0 {
 				continue
 			}
