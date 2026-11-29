@@ -4,9 +4,13 @@
 
 把 Minecraft 皮肤 PNG 转换成小尺寸 2D 像素小人精灵图的自托管 HTTP 服务，是对闭源服务 sss.1m3.jp（SkinSprite Studio）的 clean-room 复刻。
 
+> ⚠️ **这是一个高一牲用 AI 辅助开发（vibe coding）做的工具，处于早期开发中**
+> 有任何问题、建议都欢迎提交 [Issues](https://github.com/DreamSkySoapyWater/skinsprite/issues)；
+> 如果喜欢这个项目就 Star 一下喵 ⭐
+
 > **当前状态：v1 已实现可用。** `go build ./...`、`go vet ./...`、
 > `go test ./... -count=1` 全部通过，界面与 `/api/convert` 均可直接运行。
-> 与原站仍有已知差异（`auto` 模型检测为近似、非 standing 姿态的逐部位矩形为近似），
+> 与原站仍有已知差异（`auto` 模型检测为近似、`view=left` 的侧面采样未实测），
 > 见 [docs/parity.md](docs/parity.md)。
 
 ## 快速开始
@@ -52,7 +56,7 @@ curl -F 'skin=@skin.png;type=image/png' \
 | 已实现 | 2D 表驱动精灵合成（每个盒子只画正面 + 一个侧面，最近邻采样，无抗锯齿） |
 | 已实现 | 12% Rec.601 去饱和 + 逐面 AO 明度乘子 |
 | 已实现 | 8 邻接 Chebyshev 描边（outline 0/1/2） |
-| 已实现 | 姿态：standing / both-up / both-legs-up / one-up / crouching / head-only（画布尺寸精确，非 standing 的逐部位矩形为近似，见 parity） |
+| 已实现 | 姿态：standing / both-up / both-legs-up / one-up / crouching / head-only，六姿态采样表均按原站逐纹素实测（[docs/parity.md](docs/parity.md)） |
 | 已实现 | `hatLayer`：off / flat / outer |
 | 已实现 | `POST /api/convert`，multipart 响应，JSON + base64 PNG |
 | 已实现 | 浏览器端预览与背景渲染（线上枚举是 `circle` / `solid` / `transparent`，没有 `square`） |

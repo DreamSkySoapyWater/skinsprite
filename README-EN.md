@@ -4,10 +4,14 @@
 
 A self-hosted HTTP service that converts a Minecraft skin PNG into a small 2D pixel-art sprite — a clean-room reimplementation of the closed-source sss.1m3.jp (SkinSprite Studio).
 
+> ⚠️ **This is a tool built by a student with AI assistance (vibe coding), and it is in early development.**
+> Questions and suggestions are welcome in [Issues](https://github.com/DreamSkySoapyWater/skinsprite/issues);
+> if you like the project, a Star would be appreciated.
+
 > **Status: v1 is implemented and usable.** `go build ./...`, `go vet ./...` and
 > `go test ./... -count=1` all pass, and both the UI and `/api/convert` run as-is.
-> Known differences from upstream remain (`model=auto` is approximate, and the per-part
-> rectangles of the non-standing poses are approximate); see [docs/parity-EN.md](docs/parity-EN.md).
+> Known differences from upstream remain (`model=auto` is approximate, and the side-face
+> sampling under `view=left` has not been measured); see [docs/parity-EN.md](docs/parity-EN.md).
 
 ## Quick start
 
@@ -56,7 +60,7 @@ Failures are HTTP 400 with `{"ok":false,"error":"..."}`.
 | done | 2D table-driven sprite compositing (front + one side face per box, nearest-neighbour sampling, no anti-aliasing) |
 | done | 12% Rec.601 desaturation + per-face ambient-occlusion multiplier |
 | done | 8-neighbour Chebyshev outline (outline 0/1/2) |
-| done | Poses: standing / both-up / both-legs-up / one-up / crouching / head-only (canvas sizes exact; non-standing per-part rectangles approximate, see parity) |
+| done | Poses: standing / both-up / both-legs-up / one-up / crouching / head-only. All six sampling tables are measured per-texel against upstream ([docs/parity-EN.md](docs/parity-EN.md)) |
 | done | `hatLayer`: off / flat / outer |
 | done | `POST /api/convert`, multipart in, JSON + base64 PNG out |
 | done | Browser-side preview and background rendering (wire values are `circle` / `solid` / `transparent`; there is no `square`) |

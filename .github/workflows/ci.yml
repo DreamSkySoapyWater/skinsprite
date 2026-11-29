@@ -1,0 +1,57 @@
+name: ci
+
+# Least privilege: this workflow only reads the repo. Nothing publishes
+# artifacts, so no job needs more than read (PROJECT-RULES §9.4.2).
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: build, vet, test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          # go.mod declares go 1.27; setup-go reads it but pinning the toolchain
+          # here makes a Go release that breaks the build visible in one place.
+          go-version-file: go.mod
+          cache: true
+
+      - name: gofmt
+        run: |
+          # gofmt -l prints files needing formatting; any output fails the job.
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "These files are not gofmt-clean:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: build
+        run: go build ./...
+
+      - name: vet
+        run: go vet ./...
+
+      - name: test
+        # -count=1 defeats the test cache, so a green run means the tests ran.
+        run: go test ./... -count=1
+
+      - name: no third-party modules
+        # The whole stack is stdlib-only; a new require line must be a
+        # deliberate decision, not an accident of some import.
+        run: |
+          deps="$(go list -m all | tail -n +2)"
+          if [ -n "$deps" ]; then
+            echo "Unexpected module dependencies:"
+            echo "$deps"
+            exit 1
+          fi
