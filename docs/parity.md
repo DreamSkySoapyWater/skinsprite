@@ -81,6 +81,17 @@ slim/wide 自动判定是**近似实现**：
    画成 `16+u*32`、把正面画成恒定 200，因此能**区分**侧面与正面而非仅靠颜色接近去猜。
    结果同样是源列 `[1,2,3,5,6,7]`。
 
+#### view=left 尚未验证
+
+上面六个 100% 的捕获全部是 `view=right`。`view=left` 会把侧面切到 `FaceSideB`
+（`sideFaceFor`），而 `measuredTables` 里 `FaceSideB` 只有 2 条 —— 都是横放手臂/腿的转置面，
+**没有任何一条是 standing 类布局的侧面**。所以 `view=left` 的侧脸会回落到
+`GenerateIndexMap`。
+
+这不是这次改动引入的问题，但之前没有写下来。用 `renderfmt -view left` 跑本项目的编码皮肤，
+与 `view=right` 的捕获比对得到 0/636 —— 这个数字**只说明「没有 view=left 的捕获可比」**，
+不说明 view=left 是错的。要闭环需要单独抓一套 `view=left` 的编码捕获。
+
 #### 一处已知的服务端不一致（不是我们的 bug）
 
 同一姿势、同一选项，用**渐变纹理**皮肤请求时，参考站在 head 侧面返回的源列是

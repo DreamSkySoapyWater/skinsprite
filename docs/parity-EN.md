@@ -99,6 +99,19 @@ The encoded capture is not the only source. Two further, independent lines of ev
    inferring from colour similarity. It gives the same source columns,
    `[1,2,3,5,6,7]`.
 
+#### `view=left` is not yet verified
+
+All six 100% captures are `view=right`. `view=left` switches the visible side face to
+`FaceSideB` (`sideFaceFor`), and `measuredTables` contains only 2 `FaceSideB` entries -
+both transposed faces of lying arms/legs, **none of them a standing-style side face**.
+So a `view=left` side face still falls back to `GenerateIndexMap`.
+
+This is not introduced by the recent changes, but it was not written down before.
+Running our renderer with `-view left` on the encoding skin and comparing against the
+`view=right` capture gives 0/636 - but that number only says **there is no `view=left`
+capture to compare against**; it does not say `view=left` is wrong. Closing it needs a
+separate `view=left` encoded capture.
+
 #### One known upstream inconsistency (not our bug)
 
 For the same pose and options, a **gradient-textured** skin makes the reference return
