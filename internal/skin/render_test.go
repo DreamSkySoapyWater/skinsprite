@@ -1023,3 +1023,139 @@ func TestRenderDoesNotSampleUpFace(t *testing.T) {
 		}
 	}
 }
+
+// TestRenderPoseFaceLayout pins the visible face set and destination rectangle
+// of every box in the four non-standing poses, against a per-face probe of the
+// reference. A probe painted ONE face of ONE part with a unique colour and read
+// back its bounding box, so each line is a measurement, not a derivation.
+//
+// The point of this test is that these poses do NOT use the standing face set.
+// both-up draws no arm front at all (a raised arm shows its side and its
+// underside), both-legs-up turns a leg's top or bottom towards the camera, and
+// crouching folds the near leg into a thin strip. A change that quietly reverts
+// any pose to "front + one side" will fail here.
+func TestRenderPoseFaceLayout(t *testing.T) {
+	type want struct {
+		pose string
+		face Face
+		part string
+		x, y int
+		w, h int
+	}
+	cases := []want{
+		// both-up: 28x32. Near arm loses its front; far arm shows a left face.
+		{"both-up", FaceSideA, "right_arm", 2, 16, 8, 6},
+		{"both-up", FaceDown, "right_arm", 10, 16, 4, 6},
+		{"both-up", FaceSideB, "left_arm", 18, 16, 6, 6},
+		{"both-up", FaceFront, "body", 8, 16, 10, 10},
+		{"both-up", FaceSideA, "body", 4, 22, 4, 4},
+
+		// both-legs-up: 28x30. Legs lie flat, one showing its top, one its bottom.
+		{"both-legs-up", FaceSideA, "right_leg", 2, 24, 6, 6},
+		{"both-legs-up", FaceUp, "right_leg", 8, 24, 5, 6},
+		{"both-legs-up", FaceSideA, "left_leg", 13, 24, 6, 6},
+		{"both-legs-up", FaceDown, "left_leg", 19, 24, 5, 6},
+		{"both-legs-up", FaceFront, "body", 8, 16, 10, 8},
+
+		// one-up: 28x32. Only the character's left arm rises.
+		{"one-up", FaceSideB, "left_arm", 18, 16, 6, 6},
+		{"one-up", FaceFront, "right_arm", 4, 16, 4, 10},
+		{"one-up", FaceSideA, "right_arm", 1, 16, 3, 10},
+
+		// crouching: 28x28. The legs sit in FRONT of the torso and split up.
+		{"crouching", FaceFront, "left_leg", 17, 20, 5, 8},
+		{"crouching", FaceSideA, "left_leg", 13, 20, 4, 8},
+		{"crouching", FaceFront, "body", 8, 16, 10, 8},
+	}
+
+	for _, c := range cases {
+		t.Run(c.pose+"/"+c.part+"/"+faceName(c.face), func(t *testing.T) {
+			spec := poseLayout(mustPose(t, c.pose), viewRight)
+			var role partRole
+			found := false
+			for r := roleFarLeg; r <= roleHead; r++ {
+				if rolePartName(r, viewRight) == c.part {
+					role, found = r, true
+					break
+				}
+			}
+			if !found {
+				t.Fatalf("part %q not found", c.part)
+			}
+			var got *Rect
+			for _, fg := range spec.parts[role].faces {
+				if fg.face == c.face {
+					d := fg.dst
+					got = &d
+					break
+				}
+			}
+			if got == nil {
+				t.Fatalf("%s does not draw face %s (visible faces: %v)", c.part, faceName(c.face), facesOf(spec.parts[role]))
+			}
+			wantRect := Rect{X: c.x, Y: c.y, W: c.w, H: c.h}
+			if *got != wantRect {
+				t.Errorf("%s/%s/%s = %+v, want %+v (per-face probe)", c.pose, c.part, faceName(c.face), *got, wantRect)
+			}
+		})
+	}
+}
+
+// TestRenderPoseCanvasSizes pins the measured canvas of every pose.
+func TestRenderPoseCanvasSizes(t *testing.T) {
+	cases := []struct {
+		pose string
+		w, h int
+	}{
+		{"standing", 22, 32},
+		{"both-up", 28, 32},
+		{"both-legs-up", 28, 30},
+		{"one-up", 28, 32},
+		{"crouching", 28, 28},
+		{"head-only", 22, 16},
+	}
+	for _, c := range cases {
+		p := mustPose(t, c.pose)
+		spec := poseLayout(p, viewRight)
+		if spec.w != c.w || spec.h != c.h {
+			t.Errorf("%s canvas = %dx%d, want %dx%d", c.pose, spec.w, spec.h, c.w, c.h)
+		}
+	}
+}
+
+func mustPose(t *testing.T, name string) poseMode {
+	t.Helper()
+	m := map[string]poseMode{
+		"standing": poseStanding, "both-up": poseBothUp, "both-legs-up": poseBothLegsUp,
+		"one-up": poseOneUp, "crouching": poseCrouching, "head-only": poseHeadOnly,
+	}
+	if p, ok := m[name]; ok {
+		return p
+	}
+	t.Fatalf("unknown pose %q", name)
+	return poseStanding
+}
+
+func faceName(f Face) string {
+	switch f {
+	case FaceUp:
+		return "up"
+	case FaceDown:
+		return "down"
+	case FaceSideA:
+		return "sideA"
+	case FaceSideB:
+		return "sideB"
+	case FaceFront:
+		return "front"
+	}
+	return "back"
+}
+
+func facesOf(g partGeom) []string {
+	out := make([]string, 0, len(g.faces))
+	for _, f := range g.faces {
+		out = append(out, faceName(f.face))
+	}
+	return out
+}

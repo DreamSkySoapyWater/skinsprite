@@ -428,6 +428,12 @@ const (
 	tierTopRow     = 780
 	tierTopRowUp   = 740
 	tierTopRowBody = 980
+	// tierDown and tierUp are the bands for box faces turned away from the
+	// camera by a pose: a raised arm's side face reads 740, and a raised leg's
+	// underside reads 920 (the same band as the far-leg front).
+	tierDown     = 740
+	tierUp       = 1000
+	tierLegUnder = 920
 )
 
 // frontTier returns the shading base of a part's front face.
@@ -438,33 +444,61 @@ func frontTier(role partRole) int {
 	return tierFront
 }
 
-// topRowTier reports the tier that overrides a front face's first row, and
-// whether such an override applies at all.
+// faceTier returns the shading base for one face of one part in one pose.
 //
-// The captured map bounds this rule tightly, and it is narrower than "every
-// front face": in standing the darkened row 16 belongs to the head-adjacent
-// block (torso and both arms), while the legs' first row 26 reads 100 for the
-// near leg and 92 for the far leg - exactly their own front tiers, NOT a
-// darkened band. So the rule is the head contact shadow: it applies to the
-// torso and the arms, and to nothing else. The head itself is exempt.
+// Every value here is read off a per-pixel AO capture of the reference (flat
+// white skin at shading=0 vs 100). Ownership of each pixel was resolved by
+// replaying the measured per-face bounding boxes in painter order, so the tier
+// attached to a face is the tier the reference actually paints there, not an
+// inference about which way the light falls.
+//
+// Across all six poses only five values occur: 1000, 980, 920, 780, 740.
+//
+//	side faces, wherever they appear                 780
+//	front faces                                      1000  (far leg front 920)
+//	an arm raised overhead, its side face            740   <- darker than 780
+//	an arm raised overhead, its bottom face          980   <- the lit underside
+//	a leg raised, its top face                       1000
+//	a leg raised, its bottom face                    920
+//
+// The 740/980 split on a raised arm is the counter-intuitive one and was
+// measured rather than assumed: the arm's SIDE goes to 740 while the DOWNWARD
+// face it exposes reads 980.
+func faceTier(role partRole, f Face, pose poseMode) int {
+	switch f {
+	case FaceSideA, FaceSideB:
+		// A raised arm's side face drops to 740; every other side stays 780.
+		if role == roleNearArm && (pose == poseBothUp || pose == poseBothLegsUp) {
+			return tierDown
+		}
+		return tierSide
+	case FaceDown:
+		// Only raised arms expose a bottom face, at 980 for an arm and 920 when
+		// it is a raised leg's underside.
+		if role == roleNearLeg || role == roleFarLeg {
+			return tierLegUnder
+		}
+		return tierTopRowBody
+	case FaceUp:
+		// A raised leg's top face is at full brightness.
+		return tierFront
+	case FaceFront:
+		return frontTier(role)
+	}
+	return tierFront
+}
+
+// topRowTier reports the tier that overrides a front face's FIRST ROW only, and
+// whether such an override applies. This is the head contact shadow: the row
+// directly under the head is darkened across the whole width. Measured to apply
+// to the torso and the arms, never to the legs (their first row reads their own
+// tier) and never to the head.
 func topRowTier(role partRole, pose poseMode) (int, bool) {
 	switch role {
 	case roleTorso, roleNearArm, roleFarArm:
-	default:
-		return 0, false
+		return tierTopRow, true
 	}
-	// Arms-up poses raise the limbs, so the row under the head shows raised
-	// bottom faces instead: the capture splits it into 740 and 980 there.
-	switch pose {
-	case poseBothUp, poseBothLegsUp:
-		if role == roleTorso {
-			return tierTopRowBody, true
-		}
-		return tierTopRowUp, true
-	case poseOneUp:
-		return tierTopRowUp, true
-	}
-	return tierTopRow, true
+	return 0, false
 }
 
 // sideTier returns the shading base of a part's visible side face. The capture
@@ -494,10 +528,51 @@ func shadeGain(base, shading int) int {
 // front and the near arm, not the full three-column side. Keeping the clip in
 // the table rather than clipping at draw time is what keeps the sliver alive
 // regardless of paint order.
+// faceGeom is one box face of one part, placed in sprite coordinates.
+//
+// A part is NOT "front plus one side" in every pose. Standing is, but the
+// non-standing poses expose different faces: both-up shows the near arm's
+// BOTTOM face and drops its front entirely, both-legs-up shows a leg's TOP and
+// the other's BOTTOM, crouching splits a leg into two segments. A per-face probe
+// of the reference gives the visible set for each pose, so the layout carries an
+// explicit list rather than a fixed front/side pair.
+type faceGeom struct {
+	face Face
+	dst  Rect
+	// tier, when non-zero, overrides the value faceTier would return. Crouching
+	// needs it: a folded leg reads different bands on different rows, and
+	// expressing that as several one-row faces is clearer than a special case
+	// inside the shading function.
+	tier int
+}
+
+// partGeom is one part's placement in a pose: the faces it draws, in paint
+// order for that part, plus whether its source is sampled transposed (the lying
+// legs in the legs-up poses read a 4x12 front face as 12x4).
 type partGeom struct {
-	front      Rect
-	side       Rect
+	faces      []faceGeom
 	transposed bool
+}
+
+// frontRect returns the destination rect of the part's front face, or the zero
+// Rect when the part does not draw a front in this pose.
+func (g partGeom) frontRect() Rect {
+	for _, f := range g.faces {
+		if f.face == FaceFront {
+			return f.dst
+		}
+	}
+	return Rect{}
+}
+
+// sideRect returns the destination rect of whichever side face the part draws.
+func (g partGeom) sideRect() Rect {
+	for _, f := range g.faces {
+		if f.face == FaceSideA || f.face == FaceSideB {
+			return f.dst
+		}
+	}
+	return Rect{}
 }
 
 // poseSpec is a whole pose layout: the canvas and one partGeom per role.
@@ -535,50 +610,95 @@ type poseSpec struct {
 // x8 y17..25, so within a part the side face is painted AFTER the front, not
 // before (buildFrame). That is also why the sliver is pre-clipped to a single
 // column here: its full depth would paint over the front.
-func baseParts() [numRoles]partGeom {
+func baseParts(v viewMode) [numRoles]partGeom {
+	side := sideFaceFor(v)
+	mk := func(front, sideRect Rect) partGeom {
+		g := partGeom{faces: make([]faceGeom, 0, 2)}
+		if !front.empty() {
+			g.faces = append(g.faces, faceGeom{face: FaceFront, dst: front})
+		}
+		if !sideRect.empty() {
+			g.faces = append(g.faces, faceGeom{face: side, dst: sideRect})
+		}
+		return g
+	}
 	return [numRoles]partGeom{
-		roleFarLeg:  {front: Rect{X: 13, Y: 26, W: 5, H: 6}},
-		roleFarArm:  {front: Rect{X: 19, Y: 16, W: 3, H: 10}, side: Rect{X: 18, Y: 16, W: 1, H: 10}},
-		roleTorso:   {front: Rect{X: 8, Y: 16, W: 10, H: 10}, side: Rect{X: 8, Y: 17, W: 1, H: 9}},
-		roleNearLeg: {front: Rect{X: 8, Y: 26, W: 5, H: 6}, side: Rect{X: 4, Y: 26, W: 4, H: 6}},
-		roleNearArm: {front: Rect{X: 4, Y: 16, W: 4, H: 10}, side: Rect{X: 1, Y: 16, W: 3, H: 10}},
-		roleHead:    {front: Rect{X: 6, Y: 0, W: 16, H: 16}, side: Rect{X: 0, Y: 0, W: 6, H: 16}},
+		roleFarLeg:  mk(Rect{X: 13, Y: 26, W: 5, H: 6}, Rect{}),
+		roleFarArm:  mk(Rect{X: 19, Y: 16, W: 3, H: 10}, Rect{X: 18, Y: 16, W: 1, H: 10}),
+		roleTorso:   mk(Rect{X: 8, Y: 16, W: 10, H: 10}, Rect{X: 8, Y: 17, W: 1, H: 9}),
+		roleNearLeg: mk(Rect{X: 8, Y: 26, W: 5, H: 6}, Rect{X: 4, Y: 26, W: 4, H: 6}),
+		roleNearArm: mk(Rect{X: 4, Y: 16, W: 4, H: 10}, Rect{X: 1, Y: 16, W: 3, H: 10}),
+		roleHead:    mk(Rect{X: 6, Y: 0, W: 16, H: 16}, Rect{X: 0, Y: 0, W: 6, H: 16}),
 	}
 }
 
-// raiseArm moves one arm slot for the arms-up poses: the doc's "arms only
-// translate, no rotation" (both-up), lifting them four rows and one column
-// outwards.
-func raiseArm(g partGeom, dx, dy int) partGeom {
-	g.front.X += dx
-	g.front.Y += dy
-	g.side.X += dx
-	g.side.Y += dy
-	return g
+// paintOrder returns the order in which parts are composited for a pose.
+//
+// Depth order (far to near) is the standing default and holds for both-up,
+// both-legs-up and one-up. Crouching breaks it: the legs fold up in front of the
+// torso, so they must be painted after it. Measured: in crouching the torso
+// front is visible only at x9..12, because the legs cover x13..21.
+func paintOrder(p poseMode) []partRole {
+	if p == poseCrouching {
+		return []partRole{roleFarArm, roleTorso, roleNearArm, roleFarLeg, roleNearLeg, roleHead}
+	}
+	return []partRole{roleFarLeg, roleFarArm, roleTorso, roleNearLeg, roleNearArm, roleHead}
 }
 
-// compressTorso shortens the torso from ten to eight rows for the crouching and
-// legs-up poses, and shortens its side sliver to match.
-func compressTorso(g partGeom) partGeom {
-	g.front.H = 8
-	g.side.Y++
-	g.side.H -= 2
-	return g
+// sideFaceFor resolves which side face the camera sees for a given view.
+func sideFaceFor(v viewMode) Face {
+	if v == viewLeft {
+		return FaceSideB
+	}
+	return FaceSideA
 }
 
-// shortenArm trims an arm to the compressed torso's 8 rows for the crouching and
-// legs-up poses. The arms hang beside the torso, so leaving them at their full
-// ten rows would draw them over the lying legs.
-func shortenArm(g partGeom) partGeom {
-	g.front.H = 8
-	g.side.H = 8
-	return g
+// placeFace rewrites one face of a part: same face, new destination rect.
+func placeFace(g partGeom, f Face, dst Rect) partGeom {
+	out := g
+	out.faces = make([]faceGeom, len(g.faces))
+	copy(out.faces, g.faces)
+	for i := range out.faces {
+		if out.faces[i].face == f {
+			out.faces[i].dst = dst
+		}
+	}
+	return out
 }
 
-// lyingLeg is a leg laid horizontally: the source 4x12 front face is sampled
-// transposed, so destination columns run along the leg.
-func lyingLeg(x, y, w, h int) partGeom {
-	return partGeom{front: Rect{X: x, Y: y, W: w, H: h}, transposed: true}
+// swapFace replaces one face with another (e.g. the far arm showing its left
+// face instead of its front), keeping the destination rect.
+func swapFace(g partGeom, from, to Face) partGeom {
+	out := g
+	out.faces = make([]faceGeom, len(g.faces))
+	copy(out.faces, g.faces)
+	for i := range out.faces {
+		if out.faces[i].face == from {
+			out.faces[i].face = to
+		}
+	}
+	return out
+}
+
+// dropFace removes a face entirely.
+func dropFace(g partGeom, f Face) partGeom {
+	out := g
+	out.faces = make([]faceGeom, 0, len(g.faces))
+	for _, fg := range g.faces {
+		if fg.face != f {
+			out.faces = append(out.faces, fg)
+		}
+	}
+	return out
+}
+
+// addFace appends a face at the end of the part's paint order.
+func addFace(g partGeom, f Face, dst Rect) partGeom {
+	out := g
+	out.faces = make([]faceGeom, len(g.faces), len(g.faces)+1)
+	copy(out.faces, g.faces)
+	out.faces = append(out.faces, faceGeom{face: f, dst: dst})
+	return out
 }
 
 // poseLayout returns the sprite layout for a pose and view.
@@ -606,59 +726,119 @@ func lyingLeg(x, y, w, h int) partGeom {
 //     the documented 1px gives 23 columns, one short. The 1px spread is what
 //     this layout follows, so those poses carry 5 columns of right padding.
 func poseLayout(p poseMode, v viewMode) poseSpec {
-	spec := poseSpec{w: 22, h: 32, parts: baseParts()}
-	switch p {
-	case poseStanding:
-		// As documented.
-
-	case poseBothUp:
-		// Both arms up, translated (not rotated) four rows up and one column
-		// outwards. The 28-wide canvas is the max-arms-up frame; the content
-		// keeps the standing x origin and the extra columns are right padding.
-		spec.w = 28
-		spec.parts[roleNearArm] = raiseArm(spec.parts[roleNearArm], -1, -4)
-		spec.parts[roleFarArm] = raiseArm(spec.parts[roleFarArm], +1, -4)
-
-	case poseBothLegsUp:
-		// Legs laid horizontally along the bottom, torso shortened by two rows.
-		spec.w, spec.h = 28, 30
-		spec.parts[roleTorso] = compressTorso(spec.parts[roleTorso])
-		spec.parts[roleNearArm] = shortenArm(spec.parts[roleNearArm])
-		spec.parts[roleFarArm] = shortenArm(spec.parts[roleFarArm])
-		spec.parts[roleNearLeg] = lyingLeg(2, 24, 11, 6)
-		spec.parts[roleFarLeg] = lyingLeg(13, 24, 11, 6)
-
-	case poseOneUp:
-		// Exactly one arm up: the character's LEFT arm, whichever slot that is
-		// for the active view. one-up is the only pose keyed to a part name
-		// rather than to the near/far role.
-		spec.w = 28
-		for role := roleFarLeg; role <= roleHead; role++ {
-			if rolePartName(role, v) != "left_arm" {
-				continue
-			}
-			dx := 1
-			if role == roleNearArm {
-				dx = -1
-			}
-			spec.parts[role] = raiseArm(spec.parts[role], dx, -4)
-		}
-
-	case poseCrouching:
-		// Torso squashed to eight rows, legs lying in four rows.
-		spec.w, spec.h = 28, 28
-		spec.parts[roleTorso] = compressTorso(spec.parts[roleTorso])
-		spec.parts[roleNearArm] = shortenArm(spec.parts[roleNearArm])
-		spec.parts[roleFarArm] = shortenArm(spec.parts[roleFarArm])
-		spec.parts[roleNearLeg] = lyingLeg(2, 24, 11, 4)
-		spec.parts[roleFarLeg] = lyingLeg(13, 24, 9, 4)
-
-	case poseHeadOnly:
-		// Head and nothing else: 22x16.
+	spec := poseSpec{w: 22, h: 32, parts: baseParts(v)}
+	if p == poseHeadOnly {
 		spec.h = 16
 		for role := roleFarLeg; role < roleHead; role++ {
 			spec.parts[role] = partGeom{}
 		}
+		return spec
+	}
+	if p == poseStanding {
+		return spec
+	}
+
+	// The three remaining poses are transcribed from a per-face probe of the
+	// reference (see docs/design-notes.md). Each line below is a measured
+	// destination rectangle for ONE box face in that pose, so the table is the
+	// data rather than a set of deltas from standing.
+	//
+	// The probe also says which faces DISAPPEAR: both-up draws no arm front at
+	// all (the raised near arm shows a bottom face, the raised far arm shows its
+	// left face), which is why the arms are rebuilt rather than nudged.
+	side := sideFaceFor(v)
+	_ = side
+
+	switch p {
+	case poseBothUp:
+		spec.w = 28
+		// Torso keeps its full ten rows; only its side sliver moves.
+		spec.parts[roleTorso] = placeFace(
+			placeFace(spec.parts[roleTorso], FaceFront, Rect{X: 8, Y: 16, W: 10, H: 10}),
+			FaceSideA, Rect{X: 4, Y: 22, W: 4, H: 4})
+		spec.parts[roleTorso] = placeFace(spec.parts[roleTorso], FaceSideB, Rect{X: 4, Y: 22, W: 4, H: 4})
+		// Near arm: a side face plus a bottom face, no front.
+		spec.parts[roleNearArm] = partGeom{faces: []faceGeom{
+			{face: side, dst: Rect{X: 2, Y: 16, W: 8, H: 6}},
+			{face: FaceDown, dst: Rect{X: 10, Y: 16, W: 4, H: 6}},
+		}}
+		// Far arm: a single left face, six columns wide.
+		spec.parts[roleFarArm] = partGeom{faces: []faceGeom{
+			{face: FaceSideB, dst: Rect{X: 18, Y: 16, W: 6, H: 6}},
+		}}
+		spec.parts[roleNearLeg] = partGeom{faces: []faceGeom{
+			{face: FaceFront, dst: Rect{X: 8, Y: 26, W: 5, H: 6}},
+			{face: side, dst: Rect{X: 4, Y: 26, W: 4, H: 6}},
+		}}
+		spec.parts[roleFarLeg] = partGeom{faces: []faceGeom{
+			{face: FaceFront, dst: Rect{X: 13, Y: 26, W: 5, H: 6}},
+		}}
+
+	case poseBothLegsUp:
+		spec.w, spec.h = 28, 30
+		spec.parts[roleTorso] = partGeom{faces: []faceGeom{
+			{face: FaceFront, dst: Rect{X: 8, Y: 16, W: 10, H: 8}},
+			{face: side, dst: Rect{X: 4, Y: 22, W: 4, H: 2}},
+		}}
+		spec.parts[roleNearArm] = partGeom{faces: []faceGeom{
+			{face: side, dst: Rect{X: 0, Y: 16, W: 8, H: 6}},
+			{face: FaceDown, dst: Rect{X: 8, Y: 16, W: 4, H: 6}},
+		}}
+		spec.parts[roleFarArm] = partGeom{faces: []faceGeom{
+			{face: FaceSideB, dst: Rect{X: 18, Y: 16, W: 6, H: 6}},
+		}}
+		// Legs laid flat: each shows a side face plus a top or bottom face.
+		spec.parts[roleNearLeg] = partGeom{faces: []faceGeom{
+			{face: side, dst: Rect{X: 2, Y: 24, W: 6, H: 6}},
+			{face: FaceUp, dst: Rect{X: 8, Y: 24, W: 5, H: 6}},
+		}}
+		spec.parts[roleFarLeg] = partGeom{faces: []faceGeom{
+			{face: side, dst: Rect{X: 13, Y: 24, W: 6, H: 6}},
+			{face: FaceDown, dst: Rect{X: 19, Y: 24, W: 5, H: 6}},
+		}}
+
+	case poseOneUp:
+		spec.w = 28
+		// Only the character's LEFT arm rises; its slot depends on the view.
+		for role := roleFarLeg; role <= roleHead; role++ {
+			if rolePartName(role, v) != "left_arm" {
+				continue
+			}
+			spec.parts[role] = partGeom{faces: []faceGeom{
+				{face: FaceSideB, dst: Rect{X: 18, Y: 16, W: 6, H: 6}},
+			}}
+		}
+
+	case poseCrouching:
+		spec.w, spec.h = 28, 28
+		spec.parts[roleTorso] = partGeom{faces: []faceGeom{
+			{face: FaceFront, dst: Rect{X: 8, Y: 16, W: 10, H: 8}},
+			{face: side, dst: Rect{X: 8, Y: 17, W: 1, H: 7}},
+		}}
+		spec.parts[roleNearArm] = partGeom{faces: []faceGeom{
+			{face: FaceFront, dst: Rect{X: 4, Y: 16, W: 4, H: 10}},
+			{face: side, dst: Rect{X: 1, Y: 16, W: 3, H: 10}},
+		}}
+		spec.parts[roleFarArm] = partGeom{faces: []faceGeom{
+			{face: FaceSideB, dst: Rect{X: 18, Y: 16, W: 6, H: 5}},
+		}}
+		// The near leg folds UNDER the body in crouching, so it is only visible
+		// as a thin strip: two rows at the bottom, plus one crease row above it.
+		// Reading the capture column by column, the strip is
+		//   x8..12  front band      (1000)
+		//   x4..7   its side face   (780)
+		//   x2..3   the folded edge (740)
+		// and row 24 carries a one-row crease at x9..12 on top of that.
+		spec.parts[roleNearLeg] = partGeom{faces: []faceGeom{
+			{face: FaceFront, dst: Rect{X: 8, Y: 24, W: 5, H: 1}, tier: tierSide},
+			{face: FaceFront, dst: Rect{X: 8, Y: 25, W: 5, H: 3}},
+			{face: side, dst: Rect{X: 4, Y: 26, W: 4, H: 2}},
+			{face: FaceFront, dst: Rect{X: 2, Y: 26, W: 2, H: 2}, tier: tierDown},
+		}}
+		spec.parts[roleFarLeg] = partGeom{faces: []faceGeom{
+			{face: FaceFront, dst: Rect{X: 17, Y: 20, W: 5, H: 8}},
+			{face: side, dst: Rect{X: 13, Y: 20, W: 4, H: 8}},
+		}}
 	}
 	return spec
 }
@@ -745,40 +925,45 @@ func buildFrame(r resolved, model Model, px *image.NRGBA) (int, int, []drawFace)
 	base := make([]drawFace, 0, 2*int(numRoles))
 	var over, hat []drawFace
 
-	for role := roleFarLeg; role <= roleHead; role++ {
+	// Paint order is a property of the POSE, not a fixed far-to-near sweep.
+	// Standing orders the boxes back to front by depth. Crouching is different:
+	// the legs fold up IN FRONT of the torso, so painting them first would let
+	// the torso's wide front cover them. The capture confirms it - the body
+	// front is visible only at x9..12 in crouching because the legs sit on
+	// x13..21.
+	for _, role := range paintOrder(r.pose) {
 		name := rolePartName(role, r.view)
 		part := byName[name]
 		g := spec.parts[role]
-		ft, st := frontTier(role), sideTier(role)
 
-		// Front first, then side. The measured capture (idmap.json) shows the
-		// torso's one-column side sliver painting OVER its own front at
-		// x8 y17..25, so within a part the side face is the later one. For every
-		// other part the two rectangles do not overlap, so the order is
-		// unobservable there.
-		if !g.front.empty() {
-			fg, ovr := -1, false
-			if t, ok := topRowTier(role, r.pose); ok {
-				fg, ovr = shadeGain(t, r.shading), true
+		// Paint the part's faces in the order the layout gives them. The
+		// measured capture shows the torso's one-column side sliver painting
+		// OVER its own front at x8 y17..25, which is why the side face comes
+		// later in that part's list; for the poses that expose a bottom or top
+		// face, the list order is the occlusion order measured for that pose.
+		for _, fg := range g.faces {
+			if fg.dst.empty() {
+				continue
+			}
+			gain := faceTier(role, fg.face, r.pose)
+			if fg.tier != 0 {
+				gain = fg.tier
+			}
+			rowGain, ovr := -1, false
+			if fg.face == FaceFront {
+				if t, ok := topRowTier(role, r.pose); ok {
+					rowGain, ovr = shadeGain(t, r.shading), true
+				}
 			}
 			base = append(base, drawFace{
 				part:             name,
-				face:             FaceFront,
-				src:              part.Face(FaceFront),
-				dst:              g.front.shifted(ox, oy),
-				gain:             shadeGain(ft, r.shading),
-				firstRowGain:     fg,
+				face:             fg.face,
+				src:              part.Face(fg.face),
+				dst:              fg.dst.shifted(ox, oy),
+				gain:             shadeGain(gain, r.shading),
+				firstRowGain:     rowGain,
 				overrideFirstRow: ovr,
 				transposed:       g.transposed,
-			})
-		}
-		if !g.side.empty() {
-			base = append(base, drawFace{
-				part: name,
-				face: side,
-				src:  part.Face(side),
-				dst:  g.side.shifted(ox, oy),
-				gain: shadeGain(st, r.shading),
 			})
 		}
 
@@ -790,51 +975,51 @@ func buildFrame(r resolved, model Model, px *image.NRGBA) (int, int, []drawFace)
 			if r.hat == hatOff {
 				continue
 			}
-			if !g.side.empty() {
+			if !g.sideRect().empty() {
 				hat = append(hat, drawFace{
 					part: ov.Name,
 					face: side,
 					src:  ov.Face(side),
-					dst:  g.side.inflated(inflate).shifted(ox, oy),
+					dst:  g.sideRect().inflated(inflate).shifted(ox, oy),
 					gain: shadeGain(tierSide, r.shading),
 				})
 			}
-			if !g.front.empty() {
+			if !g.frontRect().empty() {
 				hat = append(hat, drawFace{
 					part: ov.Name,
 					face: FaceFront,
 					src:  ov.Face(FaceFront),
-					dst:  g.front.inflated(inflate).shifted(ox, oy),
+					dst:  g.frontRect().inflated(inflate).shifted(ox, oy),
 					gain: shadeGain(tierFront, r.shading),
 				})
 			}
 			continue
 		}
 		// Jacket, sleeves and trousers: always drawn, regardless of hatLayer.
-		// Front then side, same reason as the base layer.
-		if !g.front.empty() {
-			fg, ovr := -1, false
-			if t, ok := topRowTier(role, r.pose); ok {
-				fg, ovr = shadeGain(t, r.shading), true
+		// Same face list and order as the base layer.
+		for _, fg := range g.faces {
+			if fg.dst.empty() {
+				continue
+			}
+			gain := faceTier(role, fg.face, r.pose)
+			if fg.tier != 0 {
+				gain = fg.tier
+			}
+			rowGain, ovr := -1, false
+			if fg.face == FaceFront {
+				if t, ok := topRowTier(role, r.pose); ok {
+					rowGain, ovr = shadeGain(t, r.shading), true
+				}
 			}
 			over = append(over, drawFace{
 				part:             ov.Name,
-				face:             FaceFront,
-				src:              ov.Face(FaceFront),
-				dst:              g.front.shifted(ox, oy),
-				gain:             shadeGain(ft, r.shading),
-				firstRowGain:     fg,
+				face:             fg.face,
+				src:              ov.Face(fg.face),
+				dst:              fg.dst.shifted(ox, oy),
+				gain:             shadeGain(gain, r.shading),
+				firstRowGain:     rowGain,
 				overrideFirstRow: ovr,
 				transposed:       g.transposed,
-			})
-		}
-		if !g.side.empty() {
-			over = append(over, drawFace{
-				part: ov.Name,
-				face: side,
-				src:  ov.Face(side),
-				dst:  g.side.shifted(ox, oy),
-				gain: shadeGain(st, r.shading),
 			})
 		}
 	}

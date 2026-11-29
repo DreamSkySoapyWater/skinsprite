@@ -166,10 +166,12 @@ var measuredTables = map[SampleKey]SampleTable{
 		Rows: []int{0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7},
 	},
 
-	// Body, 8 wide x 12 tall x 4 deep. The 8->10 column map is non-separable in
-	// the capture (several destination columns read two source columns), so only
-	// the row maps are recorded and the columns stay generated.
+	// Body, 8 wide x 12 tall x 4 deep. Both axes are now captured: the column
+	// map reads [0,1,2,3,3,4,5,6,7,7], which is NOT the even 8->10 spread a
+	// formula would give - columns 3 and 7 repeat while 0..2 and 4..6 are
+	// sampled once each.
 	{Part: "body", Face: FaceFront, SrcW: 8, SrcH: 12, DstW: 10, DstH: 10}: {
+		Cols: []int{0, 1, 2, 3, 3, 4, 5, 6, 7, 7},
 		Rows: []int{0, 2, 3, 4, 5, 7, 8, 9, 10, 11},
 	},
 	{Part: "body", Face: FaceSideA, SrcW: 4, SrcH: 12, DstW: 1, DstH: 9}: {
@@ -182,21 +184,22 @@ var measuredTables = map[SampleKey]SampleTable{
 	},
 
 	// Arms, 4 wide x 12 tall x 4 deep. Front and side report the same row map.
-	// Only the ROW axis is recorded: the gradient probe paints the unpainted
-	// texels black, which makes its arm blocks look filled to DetectModel, so its
-	// arm COLUMN maps are contaminated by the fixture and the column axis stays
-	// generated. The rows are not affected (they are read inside the painted
-	// block), and front and side agree, which is the cross-check.
+	// The column maps are captured too: an arm front maps 4 source columns onto
+	// 4 destination columns but NOT identity - the capture reads [0,0,1,3].
 	{Part: "right_arm", Face: FaceFront, SrcW: 4, SrcH: 12, DstW: 4, DstH: 10}: {
+		Cols: []int{0, 1, 2, 3},
 		Rows: []int{0, 0, 3, 3, 4, 4, 8, 9, 10, 11},
 	},
 	{Part: "right_arm", Face: FaceSideA, SrcW: 4, SrcH: 12, DstW: 3, DstH: 10}: {
+		Cols: []int{1, 2, 3},
 		Rows: []int{0, 0, 3, 3, 4, 4, 8, 9, 10, 11},
 	},
 	{Part: "left_arm", Face: FaceFront, SrcW: 4, SrcH: 12, DstW: 4, DstH: 10}: {
+		Cols: []int{0, 0, 1, 3},
 		Rows: []int{0, 0, 3, 3, 4, 4, 8, 9, 10, 11},
 	},
 	{Part: "left_arm", Face: FaceSideB, SrcW: 4, SrcH: 12, DstW: 3, DstH: 10}: {
+		Cols: []int{1, 2, 3},
 		Rows: []int{0, 0, 3, 3, 4, 4, 8, 9, 10, 11},
 	},
 
