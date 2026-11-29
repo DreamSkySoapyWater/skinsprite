@@ -1,0 +1,76 @@
+[简体中文](README.md) | English
+
+# SkinSprite Studio (self-hosted reimplementation)
+
+A self-hosted HTTP service that converts a Minecraft skin PNG into a small 2D pixel-art sprite — a clean-room reimplementation of the closed-source sss.1m3.jp (SkinSprite Studio).
+
+> **Status: v1 is implemented and usable.** `go build ./...`, `go vet ./...` and
+> `go test ./... -count=1` all pass, and both the UI and `/api/convert` run as-is.
+> Known differences from upstream remain (`model=auto` is approximate, and the per-part
+> rectangles of the non-standing poses are approximate); see [docs/parity-EN.md](docs/parity-EN.md).
+
+## Quick start
+
+Requires **Go 1.27 or newer** (`go.mod` declares `go 1.27`).
+
+```sh
+go build ./...                 # build every package
+go run ./cmd/skinsprite        # start the server, defaults to 127.0.0.1:8080
+```
+
+Then open <http://localhost:8080/>, upload a skin.
+
+The default binds loopback only (`127.0.0.1:8080`), because the endpoint is
+**unauthenticated**. Behind a reverse proxy, have the server listen on an address the proxy
+can reach, e.g. `go run ./cmd/skinsprite -addr 127.0.0.1:9000` with nginx forwarding to that
+port. Do not set `-addr` to `0.0.0.0:8080` and expose it to the internet.
+
+The body is `multipart/form-data` with two parts: `skin` (a PNG file) and `options`
+(a JSON string).
+
+```sh
+curl -F 'skin=@skin.png;type=image/png' \
+     -F 'options={"model":"auto","pose":"standing","view":"right","hatLayer":"outer",\
+"background":{"mode":"transparent","color":"#F8F7F2"},"outline":0,"shading":100}' \
+     http://localhost:8080/api/convert
+```
+
+The `skin` part **must** carry an explicit `Content-Type: image/png`; without it the
+response is 400 (same as upstream).
+
+`options` has eight fields: `model`, `pose`, `view`, `hatLayer`, `background`, `outline`,
+`shading`. `background` is accepted and then ignored (the background is composited in the
+browser with Canvas) - the other seven drive the render. **Upstream requires all eight to
+be present** and returns 400 if any is missing; this server fills in defaults, so it is
+the more lenient of the two.
+
+Response: `{"ok":true,"value":{"skin":{"width":64,"height":64,"detectedModel":"wide"},
+"character":{"width":22,"height":32,"base64":"<bare PNG base64, no data: prefix>"}}}`.
+Failures are HTTP 400 with `{"ok":false,"error":"..."}`.
+
+## Features
+
+| Status | Item |
+|--------|------|
+| done | Decode 64×64 / 128×128 skins (IHDR dimension allowlist before decode, as a decompression-bomb defence) |
+| done | 2D table-driven sprite compositing (front + one side face per box, nearest-neighbour sampling, no anti-aliasing) |
+| done | 12% Rec.601 desaturation + per-face ambient-occlusion multiplier |
+| done | 8-neighbour Chebyshev outline (outline 0/1/2) |
+| done | Poses: standing / both-up / both-legs-up / one-up / crouching / head-only (canvas sizes exact; non-standing per-part rectangles approximate, see parity) |
+| done | `hatLayer`: off / flat / outer |
+| done | `POST /api/convert`, multipart in, JSON + base64 PNG out |
+| done | Browser-side preview and background rendering (wire values are `circle` / `solid` / `transparent`; there is no `square`) |
+| — | 64×32 legacy skins: **not supported in v1** — upstream rejects them too; see [docs/parity-EN.md](docs/parity-EN.md) |
+
+`model=auto` (slim/wide detection) is an **approximation**: alpha tests over the slim-only
+empty regions plus an all-transparent-means-slim fallback. The thresholds do not fully match
+upstream.
+
+Dependencies: **Go standard library only**, no third-party modules.
+
+## Licence
+
+[MIT](LICENSE) © 2026 DreamSkySoapyWater
+
+This is an independent implementation. It contains no Mojang assets and no code from any
+existing skin renderer.

@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>SkinSprite Studio</title>
+<style>
+:root{--b:#f5f6f8;--f:#16181d;--m:#5c6470;--c:#fff;--l:#d8dde5;--a:#2f6fed;--e:#a3271f;--eb:#fdecea}
+@media(prefers-color-scheme:dark){:root{--b:#131519;--f:#e7eaef;--m:#98a1ad;--c:#1a1d23;--l:#2c313a;--a:#7aa2ff;--e:#ffa39b;--eb:#3a1c19}}
+*{box-sizing:border-box}
+body{margin:0;padding:18px;background:var(--b);color:var(--f);font:14px/1.5 system-ui,Roboto,"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif}
+header,main{max-width:1120px;margin:0 auto}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+h1{font-size:15px;font-weight:650;margin:0}h1 small{display:block;font-size:12px;color:var(--m)}
+main{display:grid;grid-template-columns:340px minmax(0,1fr);gap:16px;align-items:start}
+@media(max-width:800px){main{grid-template-columns:1fr}}
+.panel{background:var(--c);border:1px solid var(--l);border-radius:12px;padding:14px}
+h2{font-size:11px;color:var(--m);font-weight:650;margin:0 0 10px}h2.s{margin-top:16px}
+.f{display:block;margin:0 0 10px}.f>b{display:block;color:var(--m);margin-bottom:4px}
+select,input[type=color],button{font:inherit;color:inherit;background:var(--c);border:1px solid var(--l)}
+select,input[type=color]{width:100%;border-radius:7px;padding:6px 8px}
+input[type=color]{height:34px;padding:2px}input[type=range]{width:100%;margin:0;accent-color:var(--a)}
+.row{display:flex;align-items:center;gap:8px}.row output{min-width:2.6em;text-align:right;color:var(--m)}
+button{border-radius:8px;padding:8px 12px;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--a)}button:disabled{opacity:.45;cursor:default}
+.primary{width:100%;margin-top:4px;background:var(--a);border-color:var(--a);color:#fff;font-weight:650}
+.lang{margin-left:auto;padding:4px 11px;font-size:12px}
+.drop{display:block;border:1.5px dashed var(--l);border-radius:10px;padding:14px 12px;text-align:center;color:var(--m);cursor:pointer;margin:0 0 10px}
+.drop:hover,.drop.over,.drop:focus-within{border-color:var(--a);color:var(--a)}
+.vh{position:absolute;width:1px;height:1px;opacity:0;clip:rect(0 0 0 0)}
+.hint,#meta{font-size:12px;color:var(--m);margin:0 0 10px}#meta{word-break:break-all}
+#thumb{max-width:132px;margin:0 0 10px;image-rendering:pixelated}
+#out{display:block;width:100%;height:auto;max-width:800px;margin:0 auto;image-rendering:pixelated;background:#fff repeating-conic-gradient(#ccc 0 25%,#fff 0 50%) 0 0/16px 16px}
+#save{width:100%;margin-top:10px}
+.err{margin:10px 0 0;padding:8px 10px;border-radius:8px;background:var(--eb);color:var(--e);border:1px solid currentColor;word-break:break-word}
+.err b{display:block;font-size:11px;letter-spacing:.06em;opacity:.8}
+</style>
+</head>
+<body>
+<header>
+<h1>SkinSprite Studio<small data-en="Minecraft skin PNG → 2D pixel sprite">Minecraft スキン PNG → 2D ピクセルスプライト</small></h1>
+<button type="button" class="lang" id="lang" aria-label="Language / 言語">EN</button>
+</header>
+<main>
+<section class="panel" id="ctl">
+<h2 data-en="Skin image">スキン画像</h2>
+<label class="drop" id="drop"><input class="vh" type="file" id="file" accept="image/png,.png"><span data-en="Pick a PNG or drop it here (1 MB max)">PNG を選ぶ／ここにドロップ（1 MB まで）</span></label>
+<img id="thumb" alt="" hidden>
+<h2 class="s" data-en="Options">設定</h2>
+<!-- Values are the wire enums verbatim; the API accepts only these spellings. -->
+<label class="f"><b data-en="Model">モデル</b><select id="model"><option value="auto" data-en="auto (detect)">auto（自動判定）</option><option>wide</option><option>slim</option></select></label>
+<label class="f"><b data-en="View">向き</b><select id="view"><option>right</option><option>left</option></select></label>
+<label class="f"><b data-en="Pose">ポーズ</b><select id="pose"><option>standing</option><option>both-up</option><option>both-legs-up</option><option>one-up</option><option>crouching</option><option>head-only</option></select></label>
+<label class="f"><b data-en="Hat layer">帽子レイヤー</b><select id="hatLayer"><option>outer</option><option>flat</option><option>off</option></select></label>
+<label class="f"><b data-en="Background">背景</b><select id="bg"><option>transparent</option><option>circle</option><option>solid</option></select></label>
+<label class="f"><b data-en="Background colour">背景色</b><input type="color" id="bgColor" value="#ffffff"></label>
+<label class="f"><b data-en="Outline">輪郭線</b><select id="outline"><option>0</option><option>1</option><option>2</option></select></label>
+<label class="f"><b data-en="Shading (AO)">陰影 (AO)</b><span class="row"><input type="range" id="shading" min="0" max="100" value="0"><output id="shOut">0</output></span></label>
+<button type="button" class="primary" id="convert" data-en="Convert">変換</button>
+</section>
+<section class="panel">
+<h2 data-en="Preview">プレビュー</h2>
+<div><canvas id="out" width="800" height="800"></canvas></div>
+<p id="meta"></p>
+<button type="button" id="save" data-en="Save PNG" disabled>PNG を保存</button>
+<p class="hint" data-en="Background is composited in your browser.">背景はブラウザ側で合成します。</p><p class="err" id="err" role="alert" hidden><b data-en="Server error">サーバーからのエラー</b><span id="errText"></span></p>
+<noscript><p class="err">JavaScript が必要です / required.</p></noscript>
+</section>
+</main>
+<script>
+(function(){"use strict";
+/* Markup is Japanese (works before JS and with JS off); English is in data-en.
+   The server returns a transparent character and ignores the background, so
+   the fill and the scaled preview are composited here. */
+var SIG=[137,80,78,71,13,10,26,10],MAX=1<<20,O=800,FIT=.85,lang="ja";
+var T={
+ja:{busy:"変換中…",go:"変換",big:"大きすぎます（{n} MB / 1 MB まで）。",typ:"PNG を選んでください。",rd:"読み込めませんでした。",net:"通信に失敗しました。",jsn:"応答を解釈できません。",drw:"描画できません。",mt:"{w}×{h} → {dw}×{dh}（×{s}）",dt:"自動判定: {m}"},
+en:{busy:"Converting…",go:"Convert",big:"Too large ({n} MB / 1 MB max).",typ:"Pick a PNG.",rd:"Read failed.",net:"Request failed.",jsn:"Bad response.",drw:"Draw failed.",mt:"{w}×{h} → {dw}×{dh} (×{s})",dt:"Detected: {m}"}};
+var L=T.ja,f=null,res=null,seq=0,tm=0,i,n;
+var EN=document.querySelectorAll("[data-en]"),JP=[];
+function $(s){return document.getElementById(s);}
+function fmt(s,o){return s.replace(/\{(\w+)\}/g,function(_,k){return o[k]||"";});}
+function fail(m){
+/* Degrade honestly: drop the stale sprite, so neither the canvas nor the save
+   button pretends to show the result of the change that failed. */
+res=null;$("save").disabled=true;$("meta").textContent="";
+$("out").getContext("2d").clearRect(0,0,O,O);
+$("errText").textContent=m;$("err").hidden=false;
+}
+function applyLang(){
+for(n=0;n<EN.length;n++)EN[n].textContent=lang==="en"?EN[n].getAttribute("data-en"):JP[n];
+L=T[lang];document.documentElement.lang=lang;
+$("lang").textContent=lang==="en"?"JA":"EN";
+$("convert").textContent=$("convert").disabled?L.busy:L.go;
+if(res)meta(res);
+}
+function draw(){
+var g=$("out").getContext("2d");
+g.clearRect(0,0,O,O);g.imageSmoothingEnabled=false;
+if(!res)return null;
+var s=Math.max(1,Math.floor(O/Math.max(res.w,res.h)*FIT));
+var dw=res.w*s,dh=res.h*s,dx=(O-dw)>>1,dy=(O-dh)>>1,bg=$("bg").value;
+if(bg!=="transparent"){
+g.fillStyle=$("bgColor").value||"#fff";
+if(bg==="circle"){
+g.beginPath();g.arc(O/2,O/2,Math.min(O/2-8,(Math.max(dw,dh)+32)>>1),0,Math.PI*2);g.fill();
+}else g.fillRect(0,0,O,O);
+}
+g.drawImage(res.img,dx,dy,dw,dh);
+return{s:s,dw:dw,dh:dh};
+}
+function meta(r){
+var d=draw()||{s:1,dw:r.w,dh:r.h};
+var s=fmt(L.mt,{w:r.w,h:r.h,dw:d.dw,dh:d.dh,s:d.s});
+$("meta").textContent=r.model?s+" · "+fmt(L.dt,{m:r.model}):s;
+}
+function show(v){
+var im=new Image();
+im.onload=function(){
+res={img:im,w:im.naturalWidth,h:im.naturalHeight,model:(v.skin&&v.skin.detectedModel)||""};
+$("err").hidden=true;$("save").disabled=false;meta(res);
+};
+im.onerror=function(){res=null;$("save").disabled=true;fail(L.drw);};
+im.src="data:image/png;base64,"+v.character.base64;
+}
+function busy(on){var b=$("convert");b.disabled=on;b.textContent=on?L.busy:L.go;}
+function convert(){
+if(!f)return;
+var gen=++seq,ac=null,to=0,fd=new FormData(),blob=f,name=f.name||"skin.png";
+busy(true);
+/* Re-wrap so the `skin` part carries an explicit image/png type: without it
+   the API answers 400, mirroring upstream. */
+try{blob=new File([f],name,{type:"image/png"});}catch(e){}
+fd.append("skin",blob,name);
+fd.append("options",JSON.stringify({
+model:$("model").value,view:$("view").value,pose:$("pose").value,
+hatLayer:$("hatLayer").value,outline:+$("outline").value,shading:+$("shading").value,
+background:{mode:$("bg").value,color:$("bgColor").value}}));
+var init={method:"POST",body:fd,headers:{Accept:"application/json"}};
+if(window.AbortController){
+ac=new window.AbortController();init.signal=ac.signal;
+to=setTimeout(function(){ac.abort();},30000);
+}
+fetch("/api/convert",init).then(function(r){
+return r.text().then(function(txt){
+var j=null;
+try{j=JSON.parse(txt);}catch(e){}
+if(gen!==seq)return;
+if(!j)fail(L.jsn+" (HTTP "+r.status+")");
+else if(j.ok!==true)fail(j.error||"HTTP "+r.status);
+else if(!j.value||!j.value.character||!j.value.character.base64)fail(L.jsn);
+else show(j.value);
+});
+}).catch(function(){
+if(gen===seq)fail(L.net);
+}).then(function(){
+if(to)clearTimeout(to);
+if(gen===seq)busy(false);
+});
+}
+/* IHDR from the first 32 bytes: proof it is a PNG, plus its size. */
+function sniff(buf){
+if(!buf||buf.byteLength<24)return null;
+var b=new Uint8Array(buf);
+for(n=0;n<8;n++)if(b[n]!==SIG[n])return null;
+return{w:(b[16]<<24|b[17]<<16|b[18]<<8|b[19])>>>0,h:(b[20]<<24|b[21]<<16|b[22]<<8|b[23])>>>0};
+}
+function take(x){
+if(!x)return;
+$("err").hidden=true;
+if(x.size>MAX){fail(fmt(L.big,{n:(x.size/MAX).toFixed(2)}));return;}
+if(x.type&&x.type!=="image/png"){fail(L.typ);return;}
+var fr=new FileReader();
+fr.onerror=function(){fail(L.rd);};
+fr.onload=function(){
+var d=sniff(fr.result);
+if(!d){fail(L.typ);return;}
+f=x;res=null;$("save").disabled=true;$("meta").textContent="";
+var im=$("thumb"),u=URL.createObjectURL(x);
+im.onload=function(){URL.revokeObjectURL(u);};
+im.src=u;im.hidden=false;
+im.alt=(x.name||"skin.png")+" · "+d.w+"×"+d.h+" · "+Math.round(x.size/1024)+" KB";
+convert();
+};
+fr.readAsArrayBuffer(x.slice(0,32));
+}
+function save(){
+var cv=$("out");
+if(!res||!cv.toBlob)return;
+cv.toBlob(function(b){
+if(!b)return;
+var a=document.createElement("a"),u=URL.createObjectURL(b);
+a.href=u;
+a.download="skinsprite-"+$("pose").value+"-"+$("view").value+"-"
++$("hatLayer").value+"-o"+$("outline").value+".png";
+document.body.appendChild(a);a.click();
+setTimeout(function(){URL.revokeObjectURL(u);a.remove();},5000);
+},"image/png");
+}
+function soon(){if(!f)return;clearTimeout(tm);tm=setTimeout(convert,220);}
+(function init(){
+for(i=0;i<EN.length;i++)JP[i]=EN[i].textContent;
+try{var v=localStorage.getItem("sss.lang");if(v==="en"||v==="ja")lang=v;}catch(e){}
+document.addEventListener("click",function(e){
+var t=e.target;
+if(t.id==="lang"){
+lang=lang==="en"?"ja":"en";
+try{localStorage.setItem("sss.lang",lang);}catch(x){}
+applyLang();
+}else if(t.id==="convert"){clearTimeout(tm);convert();}
+else if(t.id==="save")save();
+});
+/* One delegated handler for all controls: option changes re-convert
+   (debounced); the background never reaches the server, so it only redraws. */
+$("ctl").addEventListener("change",function(e){
+var t=e.target;
+if(t.id==="bg")$("bgColor").disabled=t.value==="transparent";
+if(t.id==="bg"||t.id==="bgColor"){if(res)meta(res);}
+else if(t.tagName==="SELECT")soon();
+});
+$("ctl").addEventListener("input",function(e){
+var t=e.target;
+if(t.id==="shading"){$("shOut").textContent=t.value;soon();}
+else if(t.id==="bgColor"&&res)meta(res);
+});
+$("file").addEventListener("change",function(){
+var x=this.files&&this.files[0];this.value="";take(x);
+});
+var dz=$("drop");
+["dragenter","dragover"].forEach(function(t){
+dz.addEventListener(t,function(e){e.preventDefault();dz.classList.add("over");});
+});
+dz.addEventListener("dragleave",function(){dz.classList.remove("over");});
+dz.addEventListener("drop",function(e){
+e.preventDefault();dz.classList.remove("over");
+var dt=e.dataTransfer;
+if(dt&&dt.files&&dt.files[0])take(dt.files[0]);
+});
+window.addEventListener("dragover",function(e){e.preventDefault();});
+window.addEventListener("drop",function(e){e.preventDefault();});
+$("bgColor").disabled=$("bg").value==="transparent";
+applyLang();
+})();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+# Normalise line endings in the repository. Windows contributors with
+# core.autocrlf=true would otherwise convert the shell scripts to CRLF, and a
+# CRLF shebang makes `bash tools/acceptance.sh` fail with a confusing
+# "bad interpreter" error.
+* text=auto eol=lf
+
+# Shell scripts must stay LF no matter what the contributor's editor does.
+*.sh text eol=lf
+*.bash text eol=lf
+
+# Go sources: LF, and mark them so diffs render correctly on GitHub.
+*.go text eol=lf
+
+# Windows-only files, if any are ever added.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary assets must never be line-ending converted.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.woff binary
+*.woff2 binary

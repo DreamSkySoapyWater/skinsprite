@@ -1,0 +1,57 @@
+name: Feature request
+description: Suggest a capability or a parity improvement
+title: "[feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before filing, check docs/parity.md: 64×32 legacy skins are explicitly out of scope
+        for v1, and model=auto is a known approximation.
+  - type: input
+    id: version
+    attributes:
+      label: Version / commit
+      description: The version you are working from.
+      placeholder: e.g. v0.1.0 or 4f2a9c1
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, Go version, and whether this affects the server, the web UI, or tooling.
+      placeholder: |
+        OS: linux/amd64
+        Go: go1.27.4
+        Area: server API
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What can you not do today, and why does it matter?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: The behaviour you want. If this is a parity item, cite the measured upstream behaviour and the input that demonstrates it.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other approaches, or reasons the current behaviour might be intentional.
+    validations:
+      required: false
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: How would we verify it
+      description: Expected output or a fixture idea (program-generated skin). "Matches upstream" is only acceptable with a measured input.
+    validations:
+      required: true

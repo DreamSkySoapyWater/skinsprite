@@ -1,0 +1,62 @@
+name: Bug report
+description: Something is broken or behaves differently from the documented/expected result
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not report security issues here. Use the private channel in SECURITY.md instead.
+        Do not attach real user skins or Mojang assets; attach the generator code for a synthetic probe.
+  - type: input
+    id: version
+    attributes:
+      label: Version / commit
+      description: Release tag, or the commit SHA you built from.
+      placeholder: e.g. v0.1.0 or 4f2a9c1
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Where it runs, and how it was built.
+      placeholder: |
+        OS: Windows 11 24H2 (amd64)
+        Go: go1.27.4
+        Command: go run ./cmd/skinsprite
+        Browser (if the web UI is involved): Firefox 133
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Exact request or UI clicks. Include the options JSON and how the test skin was generated.
+      placeholder: |
+        1. Generate skin with tools/...
+        2. curl -F 'skin=@probe.png;type=image/png' -F 'options={"pose":"standing"}' http://127.0.0.1:8080/api/convert
+        3. Observe the returned PNG
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+      description: What you expected, and where that expectation comes from (docs, measured upstream, parity doc).
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+      description: What happened instead. Paste error text or response JSON; for pixel issues describe the mismatching coordinates.
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Additional context
+      description: Logs, screenshots, pixel diffs, anything else that helps.
+    validations:
+      required: false
