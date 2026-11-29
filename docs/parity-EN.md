@@ -29,59 +29,85 @@ slim/wide auto-detection is an **approximation**:
   reported wide; its threshold behaviour is not fully reverse-engineered.
 - For a deterministic result, pass `model=wide` or `model=slim` explicitly; do not rely on `auto`.
 
-### Sampling tables: derived from fixtures where possible, approximate elsewhere
+### Sampling tables: all six poses measured per-texel
 
-The per-face source index tables are calibrated by reverse-engineering program-generated
-fixtures, **not** produced by a formula such as `floor((d+0.5)*S/D)`. That formula was falsified:
-`rLeg.front` (12→6) actually samples source rows `{0,1,6,6,9,11}`, while the formula yields
-`{1,3,5,7,9,11}`. The source is the greyscale-gradient probe in
-a per-face greyscale-gradient probe (greys are fixed points of the desaturation); the leg and
-body-front row maps are independently cross-checked by
-an independent overdraw probe, which uses a different method.
+Every per-face source index table for all six poses is decoded directly from a
+**per-texel encoded probe** and recorded in `measuredTables` in
+`internal/skin/sampling.go`, 28 entries in all. The criterion is oracle-free: render
+our implementation on the same encoding skin, decode which source texel each output
+pixel sampled, and compare against the capture.
 
-Calibrated faces (see `measuredTables` in `internal/skin/sampling.go`): head front/side, body front
-rows / side, arm front/side rows, leg front/side. **Uncalibrated** faces - chiefly those that only
-appear in other poses, and the destination columns that read two source columns at once and so
-cannot be expressed as a 1-D table - still fall back to `GenerateIndexMap`. Those are
-**approximate**, not parity.
+| Pose | Agreement |
+|------|-----------|
+| standing | 646/646 (100.00%) |
+| both-up | 624/624 (100.00%) |
+| both-legs-up | 656/656 (100.00%) |
+| one-up | 642/642 (100.00%) |
+| crouching | 612/612 (100.00%) |
+| head-only | 352/352 (100.00%) |
 
-### Non-standing poses: geometry exact, sampling still approximate
+**That 100% is a SAMPLING guarantee, not a "byte-identical on any input" guarantee.** It
+is measured at `shading=0`, `hatLayer=off`, `view=right`, `model=wide`, so it covers
+neither the AO tiers, nor overlay compositing, nor `view=left`, nor the slim model. Each
+of those has its own test.
 
-For all four non-standing poses the visible face set and the destination rectangle of every face are
-measured from a per-face probe of the reference and written into `poseLayout`, pinned by
-`TestRenderPoseFaceLayout` and `TestRenderPoseCanvasSizes`. The differences from standing are
-structural, not translations:
+#### Two earlier failures, both fixed
 
-| Pose | Canvas | How it differs from standing |
-|------|--------|------------------------------|
-| `both-up` | 28x32 | The near arm has **no front face** - it shows a side and a bottom face. The far arm shows a single left face, six columns wide. |
-| `both-legs-up` | 28x30 | The legs lie flat: one shows its top face, the other its bottom. The torso compresses to eight rows. |
-| `one-up` | 28x32 | Only the character's left arm rises, showing a left face; everything else matches standing. |
-| `crouching` | 28x28 | The legs fold in **front of** the torso (paint order reverses), and the near leg compresses into two bottom rows plus a crease row. |
+1. **The first capture was broken end to end.** It encoded source coordinates as
+   `R = 8 + u*16`. A PNG channel is one byte, so `u >= 16` overflowed and wrapped:
+   `u=20` wrote `R=328`, stored as 72, and decoded back as 4. Every table outside the
+   head (the only block with `u,v < 16`) was aliased to `u mod 16`. Worse, the
+   acceptance script of the time compared our output against that same broken capture,
+   so both sides were wrong in exactly the same way and it reported a meaningless
+   "94.9%". The encoding is now `R = 4u+2, G = 4v+2, B = 0`, still injective over all
+   4096 texels after the reference's desaturation (nearest-neighbour margin 3.0).
 
-The ambient-occlusion tiers are measured the same way. Across all six poses only five values occur
-(1000 / 980 / 920 / 780 / 740). The counter-intuitive one is a raised arm: its side face drops to 740
-while the bottom face it exposes reads 980. That was measured, not inferred from a light direction.
+2. **`transposed` was declared but never assigned.** A transposed face (lying legs,
+   raised arms) has destination columns advancing along source ROWS, but the flag hung
+   off `partGeom` and no pose ever set it, so every transposed table was silently dead.
+   It is now set per FACE (`faceGeom.transposed`). One part can mix both: the near arm
+   in both-up is a transposed side face (8x6) plus a non-transposed bottom face (4x6).
 
-**What is still approximate is the sampling index tables, not the geometry.** With a flat-colour probe
-skin all five poses match pixel for pixel. With a textured skin the gap shows up:
+#### What a flat-colour probe cannot prove
 
-| Pose | Flat probe | Textured skin |
-|------|-----------|---------------|
-| standing | 704/704 | about 80% |
-| both-up | 896/896 | about 76% |
-| both-legs-up | 840/840 | about 66% |
-| one-up | 896/896 | about 82% |
-| crouching | 784/784 | about 75% |
+**A flat-colour probe can prove which destination pixels are opaque, but not which
+face was sampled.** A part has exactly one colour on a flat skin, so sampling its front
+or its side is invisible. The per-texel encoded probe can tell, and it overturned three
+earlier conclusions:
 
-The cause: `measuredTables` in `sampling.go` covers the row axis and part of the column axis; the
-rest falls back to `GenerateIndexMap`. The measured column maps are genuinely uneven (the torso front
-8->10 is `[0,1,2,3,3,4,5,6,7,7]`, the left arm front is `[0,0,1,3]`), so the fallback samples the wrong
-columns. The head side face is the worst case: the reference shifts it cyclically per row, which a
-single column map cannot express.
+- **The far arm is four columns of FRONT face (x18..21), with no side face at all.**
+  The old code, by analogy with the torso, gave it three front columns plus a one-column
+  side sliver. All four columns actually sample `left_arm`'s front face at source
+  columns `[0,0,1,3]`. The AO capture does read x18 as 780, but that is the front
+  face's top-row tier, not a side face.
+- **The torso's front face samples different columns on its top row** than on the rows
+  below (`[0,0,1,1,2,2,5,5,6,6]` vs `[0,1,2,3,3,4,5,6,7,7]`). No single column map
+  expresses that, so `SampleTable` carries `FirstRowCols`.
+- **The crouching near leg is two horizontal transposed bands**, not the four arbitrary
+  rectangles it was previously assembled from.
 
-Closing this needs more per-face gradient probes against the reference, which rate-limits hard (about
-one request per 20 seconds). It is follow-up work, not a v1 promise.
+#### The tables are triple-checked
+
+The encoded capture is not the only source. Two further, independent lines of evidence agree:
+
+1. **A second full-frame encoded request** (same per-texel two-channel encoding, but one
+   request covering the whole 64x64). Compared pixel by pixel against the first capture,
+   all six poses agree exactly: 646/646, 624/624, 656/656, 642/642, 612/612, 352/352.
+2. **Grey ladder probes.** Greys are fixed points of the desaturation, so decoding is
+   unambiguous. One of them paints the head side as `16+u*32` and the front as a
+   constant 200, so it DISCRIMINATES between the side and front faces rather than
+   inferring from colour similarity. It gives the same source columns,
+   `[1,2,3,5,6,7]`.
+
+#### One known upstream inconsistency (not our bug)
+
+For the same pose and options, a **gradient-textured** skin makes the reference return
+source columns `[1,2,3,4,5,6]` on the head side, differing from the `[1,2,3,5,6,7]`
+that all three measurements above agree on; both requests reproduce. Until that is
+explained, **textured byte-for-byte agreement is not an acceptance criterion**; the
+encoding probe above is. This is recorded so it is not forgotten, not because it is
+settled.
+
 ## Upstream behaviour we match (implemented in v1, each pinned by a test)
 
 v1 implements and pins the following measured behaviours (test files in brackets):

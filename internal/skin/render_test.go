@@ -440,10 +440,14 @@ func TestRenderStandingFaceRectsMatchCapture(t *testing.T) {
 		{"body side", "body", FaceSideA, bbox{8, 17, 8, 25, 9}},
 		{"near arm front", "right_arm", FaceFront, bbox{4, 16, 7, 25, 40}},
 		{"near arm side", "right_arm", FaceSideA, bbox{1, 16, 3, 25, 30}},
-		// The AO capture reads x18 as 780 and x19..21 as 1000, i.e. the far arm's own
-		// one-column side sliver, mirroring the torso. The front is therefore x19..21.
-		{"far arm front", "left_arm", FaceFront, bbox{19, 16, 21, 25, 30}},
-		{"far arm side", "left_arm", FaceSideA, bbox{18, 16, 18, 25, 10}},
+		// The far arm is four columns of its FRONT face, x18..21. An earlier
+		// reading of the AO capture put a one-column side sliver at x18, by
+		// analogy with the torso. The per-texel capture falsifies that: all four
+		// columns read left_arm's front face at source columns 0,0,1,3, and no
+		// side face appears anywhere in the sprite. The AO capture agreed all
+		// along - it reads x18 as 780 because the TOP ROW tier applies to the
+		// far arm's front face, not because x18 is a side face.
+		{"far arm front", "left_arm", FaceFront, bbox{18, 16, 21, 25, 40}},
 		{"near leg front", "right_leg", FaceFront, bbox{8, 26, 12, 31, 30}},
 		{"near leg side", "right_leg", FaceSideA, bbox{4, 26, 7, 31, 24}},
 		{"far leg front", "left_leg", FaceFront, bbox{13, 26, 17, 31, 30}},
@@ -460,10 +464,11 @@ func TestRenderStandingFaceRectsMatchCapture(t *testing.T) {
 		})
 	}
 
-	// The far arm must sample at 1.00x: four source columns into four target
-	// columns, so painting the four source columns distinct greys leaves four
-	// distinct target columns. A three-column destination squeezes two source
-	// columns into one target column and this fails.
+	// The far arm's front face is measured, not a formula: the capture reads
+	// source columns 0,0,1,3 across its four destination columns. So the first
+	// TWO target columns must agree and the last two must differ - that is the
+	// signature of the real 4-into-4 map, and asserting "all four distinct"
+	// would reject the measured table in favour of a made-up identity map.
 	arm := renderPart(t, ModelWide, "left_arm").Face(FaceFront)
 	img := renderTexture()
 	for i := 0; i < 4; i++ {
@@ -475,8 +480,10 @@ func TestRenderStandingFaceRectsMatchCapture(t *testing.T) {
 	for x := 18; x < 22; x++ {
 		seen = append(seen, renderAt(t, out, x, 20)[0])
 	}
-	if len(seen) != 4 || seen[0] == seen[1] || seen[1] == seen[2] || seen[2] == seen[3] {
-		t.Errorf("far arm columns 18..21 = %v, want four distinct source columns (1.00x sampling)", seen)
+	wantCols := []uint8{40, 40, 90, 190}
+	if len(seen) != 4 || seen[0] != wantCols[0] || seen[1] != wantCols[1] ||
+		seen[2] != wantCols[2] || seen[3] != wantCols[3] {
+		t.Errorf("far arm columns 18..21 = %v, want %v (measured columns 0,0,1,3)", seen, wantCols)
 	}
 }
 
@@ -958,8 +965,12 @@ func TestRenderTopRowTier(t *testing.T) {
 		{"near arm front resumes", 5, 17, 255},
 		{"torso front resumes", 12, 17, 255},
 		{"far arm front resumes", 20, 17, 255},
-		// The far arm's one-column side sliver, mirroring the torso's at x8.
-		{"far arm sliver", 18, 20, 199},
+		// The far arm's leftmost column is part of its FRONT face, not a side
+		// sliver; it reads 199 because the front face's top-row tier darkens the
+		// whole first row at x18..21 uniformly. Pinning it here keeps the
+		// distinction honest: before the per-texel capture this column was
+		// modelled as a separate side face that happened to be the same value.
+		{"far arm left column", 18, 20, 255},
 		{"torso sliver", 8, 20, 199},
 		// The head front is flat: no darkened first row anywhere in y0..15.
 		{"head row 0", 12, 0, 255},

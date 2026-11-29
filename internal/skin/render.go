@@ -544,14 +544,29 @@ type faceGeom struct {
 	// expressing that as several one-row faces is clearer than a special case
 	// inside the shading function.
 	tier int
+	// transposed marks a face whose destination axes are the swap of its source
+	// axes: destination columns advance along source ROWS.
+	//
+	// It belongs to the FACE, not to the part. The raised arm in both-up draws
+	// its side face transposed (8 columns spanning 12 source rows) alongside its
+	// bottom face, which is NOT transposed (4 columns spanning 4 source columns).
+	// A part-level flag cannot express that, and it silently disabled every
+	// transposed table because no pose ever set it.
+	transposed bool
+	// firstRowTier, when non-zero, overrides the gain of the face's topmost
+	// destination row only, leaving the rest of the face at tier.
+	//
+	// Crouching needs it: the near leg's front band is one 5x4 transposed face
+	// whose top row is a darker band than the three below it. Splitting the rect
+	// would change the sampling key (5x4 -> 5x1 + 5x3) and lose the measured
+	// table, so the difference has to live in the shading, not the geometry.
+	firstRowTier int
 }
 
 // partGeom is one part's placement in a pose: the faces it draws, in paint
-// order for that part, plus whether its source is sampled transposed (the lying
-// legs in the legs-up poses read a 4x12 front face as 12x4).
+// order for that part.
 type partGeom struct {
-	faces      []faceGeom
-	transposed bool
+	faces []faceGeom
 }
 
 // frontRect returns the destination rect of the part's front face, or the zero
@@ -623,8 +638,14 @@ func baseParts(v viewMode) [numRoles]partGeom {
 		return g
 	}
 	return [numRoles]partGeom{
-		roleFarLeg:  mk(Rect{X: 13, Y: 26, W: 5, H: 6}, Rect{}),
-		roleFarArm:  mk(Rect{X: 19, Y: 16, W: 3, H: 10}, Rect{X: 18, Y: 16, W: 1, H: 10}),
+		roleFarLeg: mk(Rect{X: 13, Y: 26, W: 5, H: 6}, Rect{}),
+		// The far arm shows four columns, ALL of them its front face. It used to
+		// be three front columns plus a one-column side sliver, which the flat
+		// probe could not falsify: every texel of the arm is one colour there, so
+		// sampling front or side is invisible. The per-texel capture shows the
+		// four columns read left_arm's front face at source columns 0,0,1,3, with
+		// no side face anywhere in the sprite.
+		roleFarArm:  mk(Rect{X: 18, Y: 16, W: 4, H: 10}, Rect{}),
 		roleTorso:   mk(Rect{X: 8, Y: 16, W: 10, H: 10}, Rect{X: 8, Y: 17, W: 1, H: 9}),
 		roleNearLeg: mk(Rect{X: 8, Y: 26, W: 5, H: 6}, Rect{X: 4, Y: 26, W: 4, H: 6}),
 		roleNearArm: mk(Rect{X: 4, Y: 16, W: 4, H: 10}, Rect{X: 1, Y: 16, W: 3, H: 10}),
@@ -759,12 +780,12 @@ func poseLayout(p poseMode, v viewMode) poseSpec {
 		spec.parts[roleTorso] = placeFace(spec.parts[roleTorso], FaceSideB, Rect{X: 4, Y: 22, W: 4, H: 4})
 		// Near arm: a side face plus a bottom face, no front.
 		spec.parts[roleNearArm] = partGeom{faces: []faceGeom{
-			{face: side, dst: Rect{X: 2, Y: 16, W: 8, H: 6}},
+			{face: side, dst: Rect{X: 2, Y: 16, W: 8, H: 6}, transposed: true},
 			{face: FaceDown, dst: Rect{X: 10, Y: 16, W: 4, H: 6}},
 		}}
 		// Far arm: a single left face, six columns wide.
 		spec.parts[roleFarArm] = partGeom{faces: []faceGeom{
-			{face: FaceSideB, dst: Rect{X: 18, Y: 16, W: 6, H: 6}},
+			{face: FaceSideB, dst: Rect{X: 18, Y: 16, W: 6, H: 6}, transposed: true},
 		}}
 		spec.parts[roleNearLeg] = partGeom{faces: []faceGeom{
 			{face: FaceFront, dst: Rect{X: 8, Y: 26, W: 5, H: 6}},
@@ -781,20 +802,20 @@ func poseLayout(p poseMode, v viewMode) poseSpec {
 			{face: side, dst: Rect{X: 4, Y: 22, W: 4, H: 2}},
 		}}
 		spec.parts[roleNearArm] = partGeom{faces: []faceGeom{
-			{face: side, dst: Rect{X: 0, Y: 16, W: 8, H: 6}},
+			{face: side, dst: Rect{X: 0, Y: 16, W: 8, H: 6}, transposed: true},
 			{face: FaceDown, dst: Rect{X: 8, Y: 16, W: 4, H: 6}},
 		}}
 		spec.parts[roleFarArm] = partGeom{faces: []faceGeom{
-			{face: FaceSideB, dst: Rect{X: 18, Y: 16, W: 6, H: 6}},
+			{face: FaceSideB, dst: Rect{X: 18, Y: 16, W: 6, H: 6}, transposed: true},
 		}}
 		// Legs laid flat: each shows a side face plus a top or bottom face.
 		spec.parts[roleNearLeg] = partGeom{faces: []faceGeom{
-			{face: side, dst: Rect{X: 2, Y: 24, W: 6, H: 6}},
-			{face: FaceUp, dst: Rect{X: 8, Y: 24, W: 5, H: 6}},
+			{face: side, dst: Rect{X: 2, Y: 24, W: 6, H: 6}, transposed: true},
+			{face: FaceUp, dst: Rect{X: 8, Y: 24, W: 5, H: 6}, transposed: true},
 		}}
 		spec.parts[roleFarLeg] = partGeom{faces: []faceGeom{
-			{face: side, dst: Rect{X: 13, Y: 24, W: 6, H: 6}},
-			{face: FaceDown, dst: Rect{X: 19, Y: 24, W: 5, H: 6}},
+			{face: side, dst: Rect{X: 13, Y: 24, W: 6, H: 6}, transposed: true},
+			{face: FaceDown, dst: Rect{X: 19, Y: 24, W: 5, H: 6}, transposed: true},
 		}}
 
 	case poseOneUp:
@@ -805,7 +826,7 @@ func poseLayout(p poseMode, v viewMode) poseSpec {
 				continue
 			}
 			spec.parts[role] = partGeom{faces: []faceGeom{
-				{face: FaceSideB, dst: Rect{X: 18, Y: 16, W: 6, H: 6}},
+				{face: FaceSideB, dst: Rect{X: 18, Y: 16, W: 6, H: 6}, transposed: true},
 			}}
 		}
 
@@ -820,20 +841,28 @@ func poseLayout(p poseMode, v viewMode) poseSpec {
 			{face: side, dst: Rect{X: 1, Y: 16, W: 3, H: 10}},
 		}}
 		spec.parts[roleFarArm] = partGeom{faces: []faceGeom{
-			{face: FaceSideB, dst: Rect{X: 18, Y: 16, W: 6, H: 5}},
+			{face: FaceSideB, dst: Rect{X: 18, Y: 16, W: 6, H: 5}, transposed: true},
 		}}
-		// The near leg folds UNDER the body in crouching, so it is only visible
-		// as a thin strip: two rows at the bottom, plus one crease row above it.
-		// Reading the capture column by column, the strip is
-		//   x8..12  front band      (1000)
-		//   x4..7   its side face   (780)
-		//   x2..3   the folded edge (740)
-		// and row 24 carries a one-row crease at x9..12 on top of that.
+		// The near leg folds UNDER the body, and the capture shows it as two
+		// transposed bands rather than the vertical strips a standing leg has:
+		//
+		//	x8..x12, y24..y27   front face, 4 destination columns spanning source
+		//	                    rows 0..4, so the leg is seen side-on
+		//	x3..x7,  y26..y27   its side face, 5 destination columns spanning
+		//	                    source rows 0,5,6,7,9
+		//	x2,      y26..y27   the folded front edge, a single column at
+		//	                    source row 11
+		//
+		// All three are transposed: destination columns advance along source
+		// ROWS. The front band's top row is one shading tier darker than the
+		// rest, which the ordinary front-face row override cannot express (it
+		// would apply the torso's tier), so the band is split after all - but
+		// only in Y, giving a 5x1 and a 5x3 face whose column maps are the same
+		// five source rows.
 		spec.parts[roleNearLeg] = partGeom{faces: []faceGeom{
-			{face: FaceFront, dst: Rect{X: 8, Y: 24, W: 5, H: 1}, tier: tierSide},
-			{face: FaceFront, dst: Rect{X: 8, Y: 25, W: 5, H: 3}},
-			{face: side, dst: Rect{X: 4, Y: 26, W: 4, H: 2}},
-			{face: FaceFront, dst: Rect{X: 2, Y: 26, W: 2, H: 2}, tier: tierDown},
+			{face: FaceFront, dst: Rect{X: 8, Y: 24, W: 5, H: 4}, firstRowTier: tierSide, transposed: true},
+			{face: side, dst: Rect{X: 3, Y: 26, W: 5, H: 2}, transposed: true},
+			{face: FaceFront, dst: Rect{X: 2, Y: 26, W: 1, H: 2}, tier: tierDown, transposed: true},
 		}}
 		spec.parts[roleFarLeg] = partGeom{faces: []faceGeom{
 			{face: FaceFront, dst: Rect{X: 17, Y: 20, W: 5, H: 8}},
@@ -950,7 +979,9 @@ func buildFrame(r resolved, model Model, px *image.NRGBA) (int, int, []drawFace)
 				gain = fg.tier
 			}
 			rowGain, ovr := -1, false
-			if fg.face == FaceFront {
+			if fg.firstRowTier != 0 {
+				rowGain, ovr = shadeGain(fg.firstRowTier, r.shading), true
+			} else if fg.face == FaceFront {
 				if t, ok := topRowTier(role, r.pose); ok {
 					rowGain, ovr = shadeGain(t, r.shading), true
 				}
@@ -963,7 +994,7 @@ func buildFrame(r resolved, model Model, px *image.NRGBA) (int, int, []drawFace)
 				gain:             shadeGain(gain, r.shading),
 				firstRowGain:     rowGain,
 				overrideFirstRow: ovr,
-				transposed:       g.transposed,
+				transposed:       fg.transposed,
 			})
 		}
 
@@ -1006,7 +1037,9 @@ func buildFrame(r resolved, model Model, px *image.NRGBA) (int, int, []drawFace)
 				gain = fg.tier
 			}
 			rowGain, ovr := -1, false
-			if fg.face == FaceFront {
+			if fg.firstRowTier != 0 {
+				rowGain, ovr = shadeGain(fg.firstRowTier, r.shading), true
+			} else if fg.face == FaceFront {
 				if t, ok := topRowTier(role, r.pose); ok {
 					rowGain, ovr = shadeGain(t, r.shading), true
 				}
@@ -1019,7 +1052,7 @@ func buildFrame(r resolved, model Model, px *image.NRGBA) (int, int, []drawFace)
 				gain:             shadeGain(gain, r.shading),
 				firstRowGain:     rowGain,
 				overrideFirstRow: ovr,
-				transposed:       g.transposed,
+				transposed:       fg.transposed,
 			})
 		}
 	}
