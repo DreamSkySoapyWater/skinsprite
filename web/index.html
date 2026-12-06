@@ -10,16 +10,15 @@
 @media(prefers-color-scheme:dark){:root{--b:#131519;--f:#e7eaef;--m:#98a1ad;--c:#1a1d23;--l:#2c313a;--a:#7aa2ff;--e:#ffa39b;--eb:#3a1c19}}
 *{box-sizing:border-box}
 body{margin:0;padding:18px;background:var(--b);color:var(--f);font:14px/1.5 system-ui,Roboto,"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif}
-header,main{max-width:1120px;margin:0 auto}
+header{max-width:640px;margin:0 auto 14px}
 header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
 h1{font-size:15px;font-weight:650;margin:0}h1 small{display:block;font-size:12px;color:var(--m)}
-main{display:grid;grid-template-columns:340px minmax(0,1fr);gap:16px;align-items:start}
-/* Below 800px the preview is what the visitor came for, so it moves ABOVE the
-   options instead of being pushed below ten form controls. */
-.preview{order:1}.controls{order:2}
-@media(min-width:801px){.preview{order:2}.controls{order:1}}
+main{display:flex;flex-direction:column;gap:14px;max-width:640px}
+/* The order is the reading order: pick a skin, see the result, then adjust the
+   pose and the settings. A two-column layout put the preview beside controls
+   the visitor had not reached yet. */
 .panel{background:var(--c);border:1px solid var(--l);border-radius:12px;padding:14px}
-h2{font-size:11px;color:var(--m);font-weight:650;margin:0 0 10px}h2.s{margin-top:16px}
+h2{font-size:11px;color:var(--m);font-weight:650;margin:0 0 10px}
 .f{display:block;margin:0 0 10px}.f>b{display:block;color:var(--m);margin-bottom:4px}
 select,input[type=color],button{font:inherit;color:inherit;background:var(--c);border:1px solid var(--l)}
 select,input[type=color]{width:100%;border-radius:7px;padding:6px 8px}
@@ -34,7 +33,7 @@ button:hover:not(:disabled){border-color:var(--a)}button:disabled{opacity:.45;cu
 .vh{position:absolute;width:1px;height:1px;opacity:0;clip:rect(0 0 0 0)}
 .hint,#meta{font-size:12px;color:var(--m);margin:0 0 10px}#meta{word-break:break-all}
 #thumb{max-width:132px;margin:0 0 10px;image-rendering:pixelated}
-#out{display:block;width:100%;height:auto;max-width:800px;margin:0 auto;image-rendering:pixelated;background:#fff repeating-conic-gradient(#ccc 0 25%,#fff 0 50%) 0 0/16px 16px}
+#out{display:block;width:100%;height:auto;max-width:360px;margin:0 auto;image-rendering:pixelated;background:#fff repeating-conic-gradient(#ccc 0 25%,#fff 0 50%) 0 0/16px 16px}
 #save{width:100%;margin-top:10px}
 .err{margin:10px 0 0;padding:8px 10px;border-radius:8px;background:var(--eb);color:var(--e);border:1px solid currentColor;word-break:break-word}
 .err b{display:block;font-size:11px;letter-spacing:.06em;opacity:.8}
@@ -79,6 +78,9 @@ body.i18n-pending{visibility:hidden}
 .langbar .lang[aria-pressed=true]{opacity:1;border-color:var(--a);color:var(--a);font-weight:650}
 /* Operator logo sits beside the wordmark; hidden until one is configured. */
 #logo{height:34px;width:auto;max-width:180px;object-fit:contain}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+@media(max-width:520px){.grid2{grid-template-columns:1fr}}
+.panel h2{margin-bottom:10px}
 </style>
 </head>
 <body class="i18n-pending">
@@ -90,29 +92,12 @@ body.i18n-pending{visibility:hidden}
 <nav class="langbar" id="langbar" aria-label="Language"></nav>
 </header>
 <main>
-<section class="panel controls" id="ctl">
+<section class="panel" id="secSkin">
 <h2 data-i18n="sec.skin">スキン画像</h2>
 <label class="drop" id="drop"><input class="vh" type="file" id="file" accept="image/png,.png"><span data-i18n="drop.pick">PNG を選ぶ／ここにドロップ（1 MB まで）</span></label>
 <img id="thumb" alt="" hidden>
-<h2 class="s" data-i18n="sec.pose">ポーズ</h2>
-<!-- Six thumbnails at once. Each button is its own preview request, so the
-     visitor compares poses visually instead of cycling a select. The select is
-     kept as the value holder the rest of the script reads. -->
-<div class="poses" id="poses" role="group" aria-labelledby="poseLbl"></div>
-<span class="sr" id="poseLbl" data-i18n="sec.pose">ポーズ</span>
-<select id="pose" class="sr" tabindex="-1" aria-hidden="true"><option>standing</option><option>both-up</option><option>both-legs-up</option><option>one-up</option><option>crouching</option><option>head-only</option></select>
-<h2 class="s" data-i18n="sec.options">設定</h2>
-<!-- Values are the wire enums verbatim; the API accepts only these spellings. -->
-<label class="f"><b data-i18n="opt.model">モデル</b><select id="model"><option value="auto" data-i18n="opt.modelAuto">auto（自動判定）</option><option>wide</option><option>slim</option></select></label>
-<label class="f"><b data-i18n="opt.view">向き</b><select id="view"><option>right</option><option>left</option></select></label>
-<label class="f"><b data-i18n="opt.hatLayer">帽子レイヤー</b><select id="hatLayer"><option>outer</option><option>flat</option><option>off</option></select></label>
-<label class="f"><b data-i18n="opt.background">背景</b><select id="bg"><option>transparent</option><option>circle</option><option>solid</option></select></label>
-<label class="f"><b data-i18n="opt.bgColor">背景色</b><input type="color" id="bgColor" value="#ffffff"></label>
-<label class="f"><b data-i18n="opt.outline">輪郭線</b><select id="outline"><option>0</option><option>1</option><option>2</option></select></label>
-<label class="f"><b data-i18n="opt.shading">陰影 (AO)</b><span class="row"><input type="range" id="shading" min="0" max="100" value="0" aria-describedby="shOut"><output id="shOut">0</output></span></label>
-<button type="button" class="primary" id="convert" data-i18n="btn.convert">変換</button>
 </section>
-<section class="panel preview">
+<section class="panel" id="secPreview">
 <h2 data-i18n="sec.preview">プレビュー</h2>
 <div class="stage" id="stage">
 <div><canvas id="out" width="800" height="800" role="img" aria-label="Rendered sprite preview"></canvas></div>
@@ -122,6 +107,29 @@ body.i18n-pending{visibility:hidden}
 <button type="button" id="save" data-i18n="btn.save" disabled>PNG を保存</button>
 <p class="hint" data-i18n="hint.background">背景はブラウザ側で合成します。</p><p class="err" id="err" role="alert" hidden><b data-i18n="err.serverTitle">サーバーからのエラー</b><span id="errText"></span></p>
 <noscript><p class="err">JavaScript が必要です / required.</p></noscript>
+</section>
+<section class="panel" id="secPose">
+<h2 data-i18n="sec.pose">ポーズ</h2>
+<!-- Six thumbnails at once. Each button is its own preview request, so the
+     visitor compares poses visually instead of cycling a select. The select is
+     kept as the value holder the rest of the script reads. -->
+<div class="poses" id="poses" role="group" aria-labelledby="poseLbl"></div>
+<span class="sr" id="poseLbl" data-i18n="sec.pose">ポーズ</span>
+<select id="pose" class="sr" tabindex="-1" aria-hidden="true"><option>standing</option><option>both-up</option><option>both-legs-up</option><option>one-up</option><option>crouching</option><option>head-only</option></select>
+</section>
+<section class="panel" id="ctl">
+<h2 data-i18n="sec.options">設定</h2>
+<!-- Values are the wire enums verbatim; the API accepts only these spellings. -->
+<div class="grid2">
+<label class="f"><b data-i18n="opt.model">モデル</b><select id="model"><option value="auto" data-i18n="opt.modelAuto">auto（自動判定）</option><option>wide</option><option>slim</option></select></label>
+<label class="f"><b data-i18n="opt.view">向き</b><select id="view"><option>right</option><option>left</option></select></label>
+<label class="f"><b data-i18n="opt.hatLayer">帽子レイヤー</b><select id="hatLayer"><option>outer</option><option>flat</option><option>off</option></select></label>
+<label class="f"><b data-i18n="opt.background">背景</b><select id="bg"><option>transparent</option><option>circle</option><option>solid</option></select></label>
+<label class="f"><b data-i18n="opt.bgColor">背景色</b><input type="color" id="bgColor" value="#ffffff"></label>
+<label class="f"><b data-i18n="opt.outline">輪郭線</b><select id="outline"><option>0</option><option>1</option><option>2</option></select></label>
+</div>
+<label class="f"><b data-i18n="opt.shading">陰影 (AO)</b><span class="row"><input type="range" id="shading" min="0" max="100" value="0" aria-describedby="shOut"><output id="shOut">0</output></span></label>
+<button type="button" class="primary" id="convert" data-i18n="btn.convert">変換</button>
 </section>
 </main>
 <script>
@@ -451,13 +459,13 @@ else if(t.id==="save")save();
 });
 /* One delegated handler for all controls: option changes re-convert
    (debounced); the background never reaches the server, so it only redraws. */
-$("ctl").addEventListener("change",function(e){
+document.querySelector("main").addEventListener("change",function(e){
 var t=e.target;
 if(t.id==="bg")$("bgColor").disabled=t.value==="transparent";
 if(t.id==="bg"||t.id==="bgColor"){if(res)meta(res);}
 else if(t.tagName==="SELECT"){syncPoseButtons();soon();}
 });
-$("ctl").addEventListener("input",function(e){
+document.querySelector("main").addEventListener("input",function(e){
 var t=e.target;
 if(t.id==="shading"){$("shOut").textContent=t.value;soon();}
 else if(t.id==="bgColor"&&res)meta(res);
