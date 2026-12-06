@@ -20,9 +20,47 @@ main{display:flex;flex-direction:column;gap:14px;max-width:640px}
 .panel{background:var(--c);border:1px solid var(--l);border-radius:12px;padding:14px}
 h2{font-size:11px;color:var(--m);font-weight:650;margin:0 0 10px}
 .f{display:block;margin:0 0 10px}.f>b{display:block;color:var(--m);margin-bottom:4px}
-select,input[type=color],button{font:inherit;color:inherit;background:var(--c);border:1px solid var(--l)}
-select,input[type=color]{width:100%;border-radius:7px;padding:6px 8px}
-input[type=color]{height:34px;padding:2px}
+select,button{font:inherit;color:inherit;background:var(--c);border:1px solid var(--l)}
+select{width:100%;border-radius:7px;padding:6px 8px}
+/* Colour picker.
+   The native <input type=color> popup is a system control: its chrome, swatches
+   and even its dark-mode behaviour are outside CSS, so it can never match these
+   panels. This is a small custom picker instead. The hidden input keeps the
+   same id/`.value`/`.disabled` contract the rest of the script already reads, so
+   nothing downstream changes. */
+.cwrap{position:relative}
+.ctrigger{
+display:flex;align-items:center;gap:8px;width:100%;height:34px;padding:2px 8px 2px 2px;
+border:1px solid var(--l);border-radius:7px;background:var(--c);cursor:pointer;text-align:left;
+}
+.ctrigger:hover:not(:disabled){border-color:var(--a)}
+.ctrigger:disabled{opacity:.45;cursor:not-allowed}
+.cswatch{width:26px;height:26px;border-radius:5px;border:1px solid var(--l);flex:none}
+.cval{font-variant-numeric:tabular-nums;font-size:12px;color:var(--m);text-transform:uppercase}
+.cpop{
+position:absolute;z-index:20;top:calc(100% + 6px);left:0;width:214px;padding:11px;
+border:1px solid var(--l);border-radius:10px;background:var(--c);
+box-shadow:0 8px 24px rgba(0,0,0,.28);
+}
+.cpop[hidden]{display:none}
+.cpop.up{top:auto;bottom:calc(100% + 6px)}
+.cgrid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-bottom:10px}
+.cgrid button{
+width:100%;aspect-ratio:1;border-radius:6px;border:1px solid rgba(128,128,128,.35);
+padding:0;cursor:pointer;
+}
+.cgrid button:hover{border-color:var(--a)}
+.cgrid button[aria-pressed=true]{outline:2px solid var(--a);outline-offset:1px}
+.crow{display:flex;align-items:center;gap:8px}
+.crow input[type=text]{
+flex:1;min-width:0;font:inherit;font-size:12px;color:inherit;background:var(--b);
+border:1px solid var(--l);border-radius:6px;padding:5px 7px;text-transform:uppercase;
+}
+.crow input[type=text]:invalid{border-color:var(--e)}
+.crow .ceye{
+width:30px;height:28px;border-radius:6px;border:1px solid var(--l);
+flex:none;cursor:pointer;padding:0;
+}
 /* The slider is styled explicitly rather than left to accent-color: the native
    track keeps the OS default height and grey, which reads as a foreign control
    next to the rounded selects. A thin track plus a round thumb in the accent
@@ -67,10 +105,7 @@ button:hover:not(:disabled){border-color:var(--a)}button:disabled{opacity:.45;cu
 /* A visible focus ring everywhere: the default outline is invisible against the
    panel border in dark mode, which makes keyboard use guesswork. */
 :focus-visible{outline:2px solid var(--a);outline-offset:2px;border-radius:6px}
-/* A disabled native colour input keeps drawing its swatch at full strength in
-   some browsers, so opacity alone reads as "a grey bar" rather than "unavailable".
-   Dim the swatch and mark the control as inert. */
-input[type=color]:disabled{opacity:.45;cursor:not-allowed;filter:grayscale(1)}
+/* The real colour input is hidden: .ctrigger carries the visual state. */
 .sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 
 /* Pose grid: six thumbnails at once instead of a select the visitor has to
@@ -154,7 +189,19 @@ body.i18n-pending{visibility:hidden}
 <label class="f"><b data-i18n="opt.view">向き</b><select id="view"><option>right</option><option>left</option></select></label>
 <label class="f"><b data-i18n="opt.hatLayer">帽子レイヤー</b><select id="hatLayer"><option>outer</option><option>flat</option><option>off</option></select></label>
 <label class="f"><b data-i18n="opt.background">背景</b><select id="bg"><option>transparent</option><option>circle</option><option>solid</option></select></label>
-<label class="f"><b data-i18n="opt.bgColor">背景色</b><input type="color" id="bgColor" value="#ffffff"></label>
+<label class="f"><b data-i18n="opt.bgColor">背景色</b><span class="cwrap">
+<input type="color" id="bgColor" value="#ffffff" class="vh" tabindex="-1" aria-hidden="true">
+<button type="button" class="ctrigger" id="cTrigger" aria-haspopup="dialog" aria-expanded="false">
+<span class="cswatch" id="cSwatch"></span><span class="cval" id="cVal">#FFFFFF</span>
+</button>
+<div class="cpop" id="cPop" role="dialog" aria-label="Colour" hidden>
+<div class="cgrid" id="cGrid"></div>
+<div class="crow">
+<button type="button" class="ceye" id="cEye" aria-label="Pick with the system picker"></button>
+<input type="text" id="cHex" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Hex colour">
+</div>
+</div>
+</span></label>
 <label class="f"><b data-i18n="opt.outline">輪郭線</b><select id="outline"><option>0</option><option>1</option><option>2</option></select></label>
 </div>
 <label class="f"><b data-i18n="opt.shading">陰影 (AO)</b><span class="row"><input type="range" id="shading" min="0" max="100" value="0" aria-describedby="shOut"><output id="shOut">0</output></span></label>
@@ -465,6 +512,90 @@ setTimeout(function(){URL.revokeObjectURL(u);a.remove();},5000);
 },"image/png");
 }
 function soon(){if(!f)return;clearTimeout(tm);tm=setTimeout(convert,220);}
+/* --- colour picker -------------------------------------------------------
+   The swatch sets #bgColor.value and fires a change on it, so every existing
+   consumer (draw(), the request body, the change listener) keeps working with
+   no idea that a custom UI wrote the value. */
+var PRESETS=[
+"#ffffff","#f2f2f2","#c9ccd1","#8f959e","#4a5057","#1a1d23","#000000","#2f6fed","#7aa2ff",
+"#e0533d","#f0913d","#f6c445","#3aa657","#2fb3a3","#7a5cff","#d14fb0","#f8f7f2","#1a3d6d"
+];
+function normHex(v){
+v=String(v||"").trim();
+if(!v)return null;
+if(v.charAt(0)!=="#")v="#"+v;
+if(!/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(v))return null;
+if(v.length===4)v="#"+v[1]+v[1]+v[2]+v[2]+v[3]+v[3];
+return v.toLowerCase();
+}
+function paintColorUI(){
+var v=$("bgColor").value||"#ffffff";
+$("cSwatch").style.background=v;
+$("cVal").textContent=v.toUpperCase();
+$("cEye").style.background=v;
+$("cHex").value=v;
+var cells=$("cGrid").children;
+for(var k=0;k<cells.length;k++){
+cells[k].setAttribute("aria-pressed",cells[k].getAttribute("data-c")===v.toLowerCase()?"true":"false");
+}
+}
+/* Write the value and notify the rest of the page exactly once. */
+function setColor(v,silent){
+var n=normHex(v);
+if(!n)return false;
+if($("bgColor").value===n&&silent)return true;
+$("bgColor").value=n;
+paintColorUI();
+if(!silent)$("bgColor").dispatchEvent(new Event("change",{bubbles:true}));
+return true;
+}
+function buildPalette(){
+var g=$("cGrid");
+for(var k=0;k<PRESETS.length;k++){
+(function(hex){
+var b=document.createElement("button");
+b.type="button";
+b.setAttribute("data-c",hex);
+b.setAttribute("aria-pressed","false");
+b.style.background=hex;
+b.title=hex.toUpperCase();
+b.addEventListener("click",function(){setColor(hex);});
+g.appendChild(b);
+})(PRESETS[k]);
+}
+$("cHex").addEventListener("input",function(){
+var n=normHex(this.value);
+this.setCustomValidity(n?"":"bad");
+if(n)setColor(n);
+});
+$("cEye").addEventListener("click",function(){$("bgColor").click();});
+$("bgColor").addEventListener("input",function(){paintColorUI();});
+}
+/* The visible control is a button; the hidden input is the value holder. Both
+   have to mirror "disabled", or the palette stays clickable while the colour it
+   writes has no effect. */
+function setColorEnabled(on){
+$("bgColor").disabled=!on;
+$("cTrigger").disabled=!on;
+if(!on)togglePalette(false);
+}
+function togglePalette(open){
+var pop=$("cPop"),trig=$("cTrigger");
+if(trig.disabled)return;
+var want=open==null?pop.hidden:open;
+pop.hidden=!want;
+trig.setAttribute("aria-expanded",want?"true":"false");
+if(want){
+var n=normHex($("bgColor").value);$("cHex").value=n||"";
+/* Open upward when the trigger is in the lower half of the viewport: the
+   palette lives at the bottom of the settings panel and would otherwise cover
+   the Convert button. */
+var tr=trig.getBoundingClientRect();
+pop.classList.toggle("up",tr.top>window.innerHeight*0.55);
+$("cHex").focus();
+}
+}
+
 (function init(){
 document.addEventListener("click",function(e){
 var t=e.target;
@@ -483,14 +614,25 @@ var lb=t.closest?t.closest(".lang"):null;
 if(lb){
 var want=lb.getAttribute("data-lang");
 if(want&&want!==lang){loadLang(want);}
+}else if(t.id==="cTrigger"){
+togglePalette();
 }else if(t.id==="convert"){clearTimeout(tm);convert();}
 else if(t.id==="save")save();
+else if(!t.closest||!t.closest("#cPop")){
+/* A click anywhere outside the popover closes it, which is what every other
+   popover on the web does. */
+togglePalette(false);
+}
+});
+/* Escape closes the palette and returns focus to its trigger. */
+document.addEventListener("keydown",function(e){
+if(e.key==="Escape"&&!$("cPop").hidden){togglePalette(false);$("cTrigger").focus();}
 });
 /* One delegated handler for all controls: option changes re-convert
    (debounced); the background never reaches the server, so it only redraws. */
 document.querySelector("main").addEventListener("change",function(e){
 var t=e.target;
-if(t.id==="bg")$("bgColor").disabled=t.value==="transparent";
+if(t.id==="bg")setColorEnabled(t.value!=="transparent");
 if(t.id==="bg"||t.id==="bgColor"){if(res)meta(res);}
 else if(t.tagName==="SELECT"){syncPoseButtons();soon();}
 });
@@ -515,7 +657,10 @@ if(dt&&dt.files&&dt.files[0])take(dt.files[0]);
 window.addEventListener("dragover",function(e){e.preventDefault();});
 window.addEventListener("drop",function(e){e.preventDefault();});
 $("bgColor").disabled=$("bg").value==="transparent";
+setColorEnabled($("bg").value!=="transparent");
 buildPoseGrid();
+buildPalette();
+paintColorUI();
 /* Reveal only after the catalogue is in place, so the Japanese fallback never
    flashes before the visitor's language. The catch inside loadLang guarantees
    the class is removed even when the request fails. */
