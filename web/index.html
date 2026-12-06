@@ -166,6 +166,11 @@ var b=new Uint8Array(buf);
 for(n=0;n<8;n++)if(b[n]!==SIG[n])return null;
 return{w:(b[16]<<24|b[17]<<16|b[18]<<8|b[19])>>>0,h:(b[20]<<24|b[21]<<16|b[22]<<8|b[23])>>>0};
 }
+/* A 351-byte skin rounded to "0 KB" reads like an empty file, so below 1 KB
+   report bytes instead. Skin PNGs are legitimately that small. */
+function sizeLabel(b){
+return b<1024?b+" B":Math.round(b/1024)+" KB";
+}
 function take(x){
 if(!x)return;
 $("err").hidden=true;
@@ -180,7 +185,7 @@ f=x;res=null;$("save").disabled=true;$("meta").textContent="";
 var im=$("thumb"),u=URL.createObjectURL(x);
 im.onload=function(){URL.revokeObjectURL(u);};
 im.src=u;im.hidden=false;
-im.alt=(x.name||"skin.png")+" · "+d.w+"×"+d.h+" · "+Math.round(x.size/1024)+" KB";
+im.alt=(x.name||"skin.png")+" · "+d.w+"×"+d.h+" · "+sizeLabel(x.size);
 convert();
 };
 fr.readAsArrayBuffer(x.slice(0,32));

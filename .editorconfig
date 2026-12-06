@@ -1,0 +1,81 @@
+# 通用 `.editorconfig` 基线
+#
+# 用法：把本文件复制到目标仓库**根目录**，改名为 `.editorconfig`。
+#
+# 这份文件只负责两件事，**不负责格式化存量代码**：
+#   1) 把已经定下的行尾/编码约定钉死，别让编辑器悄悄改掉（PROJECT-RULES §3.4.1 / §3.4.2）
+#   2) 让新写的代码在第一次提交前就长得像格式化器的输出，省掉一次返工
+#
+# 为什么它风险最低：`.editorconfig` 只在**保存文件时**起作用，
+# 对仓库里已有的文件不做任何重排。加它不会产生 diff。
+# 依据：本项目「存量代码用基线 + 棘轮，不整仓 reformat」的采纳策略。
+#
+# ⚠ 不要照抄到所有仓库——先看这个仓库的产物跑在什么上：
+#   · 产物给 PowerShell 5.1 / cmd 跑、整包约定 CRLF 的仓库（如 thunderbackup-repo），
+#     把下面 [*] 的 end_of_line 改成 crlf，否则与包内约定冲突（§9.3.1 已记过这个坑）。
+#   · 上游 fork（rea、new-happy-api）不要加本文件，会与上游永久冲突。
+
+root = true
+
+# ---------------------------------------------------------------------------
+# 全局默认
+# ---------------------------------------------------------------------------
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+# ---------------------------------------------------------------------------
+# 按语言对齐各格式化器的默认值
+# 注意：这里写的必须与选定的格式化器一致，否则编辑器与格式化器互相打架，
+# 每次保存都在制造新的 diff。
+# ---------------------------------------------------------------------------
+
+# Markdown：行尾两个空格在 Markdown 里表示硬换行，有语义，不能自动删
+[*.md]
+trim_trailing_whitespace = false
+
+# Go：gofmt 用**制表符**缩进且不提供选项。这里必须跟它走。
+[*.go]
+indent_style = tab
+
+# Python：PEP 8 / Ruff 默认 4 空格
+[*.py]
+indent_size = 4
+
+# JS / TS / JSON / YAML / 前端资源：Prettier 与 typescript-eslint 默认 2 空格
+[*.{js,mjs,cjs,jsx,ts,tsx,json,jsonc,yml,yaml,css,scss,less,html,vue}]
+indent_size = 2
+
+# Kotlin / Java：ktlint 与 Google Java Style 都是 4 空格
+[*.{kt,kts,java}]
+indent_size = 4
+
+# C / C++：clang-format 常用 4 空格
+[*.{c,cc,cpp,cxx,h,hpp,hxx}]
+indent_size = 4
+
+# PowerShell：4 空格。行尾必须是 CRLF——与 §3.4.1 的 `.gitattributes` 模板一致
+# （`*.ps1 text eol=crlf`）。这里如果不写 crlf，就会与 .gitattributes 打架：
+# 编辑器按 LF 存、git 按 CRLF 入库，每次提交都在制造行尾噪音。
+[*.ps1]
+indent_size = 4
+end_of_line = crlf
+
+# QML
+[*.qml]
+indent_size = 4
+
+# Windows 批处理：CRLF 是正确选择，不是遗留问题
+[*.{bat,cmd}]
+end_of_line = crlf
+
+# ---------------------------------------------------------------------------
+# 二进制与生成物：不要让编辑器碰
+# ---------------------------------------------------------------------------
+[*.{png,jpg,jpeg,webp,gif,ico,jar,apk,pak,zip,exe,dll,so,dylib,woff,woff2,ttf}]
+insert_final_newline = false
+trim_trailing_whitespace = false
