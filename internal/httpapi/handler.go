@@ -24,6 +24,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/fnv"
@@ -37,6 +38,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/DreamSkySoapyWater/skinsprite/internal/i18n"
 	"github.com/DreamSkySoapyWater/skinsprite/internal/skin"
 	"github.com/DreamSkySoapyWater/skinsprite/web"
 )
@@ -83,17 +85,28 @@ const (
 // no Go type name and no package prefix, can ever leak through this path.
 //
 // The wording is Japanese because the bundled UI is Japanese-first and the
-// reference service answered in Japanese. msgBadOptions is the one string
+// reference service answered in Japanese. keyBadOptions is the one string
 // copied verbatim from the measured upstream behaviour; the others are ours.
+// Rejection messages. These are i18n keys, not prose: the text is resolved from
+// the catalogue at response time using the request's Accept-Language, and an
+// operator can replace any of it in the config directory.
+//
+// The invariant this block used to guarantee - that no err.Error(), file path,
+// Go type name or package prefix can reach a client - still holds, because only
+// catalogue values are ever looked up. Passing raw error text to writeError
+// remains forbidden.
 const (
-	msgNotMultipart = "multipart/form-data でスキンを送信してください。"
-	msgNoSkin       = "スキン画像（PNG）が指定されていません。"
-	msgDuplicate    = "同じ名前のフィールドが複数あります。"
-	msgBadSkin      = "PNG形式のスキンを選んでください（64×64 または 128×128）。"
-	msgBadOptions   = "変換設定が正しくありません。"
-	msgBadBody      = "リクエストを読み取れませんでした。"
-	msgInternal     = "変換に失敗しました。"
-	msgMethod       = "このメソッドには対応していません。"
+	keyNotMultipart = "srv.notMultipart"
+	keyNoSkin       = "srv.noSkin"
+	keyDuplicate    = "srv.duplicate"
+	keyBadSkin      = "srv.badSkin"
+	keyBadOptions   = "srv.badOptions"
+	keyBadBody      = "srv.badBody"
+	keyInternal     = "srv.internal"
+	keyMethod       = "srv.method"
+	// keyTooLarge is formatted with the byte limit at start-up, so it carries a
+	// placeholder rather than a fixed string.
+	keyTooLarge = "srv.tooLarge"
 )
 
 // Config configures a Server. The zero value is valid.
@@ -101,13 +114,16 @@ type Config struct {
 	// MaxUpload is the largest accepted size of the `skin` part, in bytes.
 	// Values <= 0 select DefaultMaxUpload.
 	MaxUpload int64
+	// Brand is the operator's identity overrides. The zero value means the
+	// built-in wordmark and colours are used.
+	Brand i18n.Brand
 }
 
 // Server is the HTTP handler for the whole service.
 type Server struct {
-	maxUpload   int64
-	bodyLimit   int64
-	tooLargeMsg string
+	maxUpload int64
+	bodyLimit int64
+	brand     i18n.Brand
 
 	mux        *http.ServeMux
 	files      http.Handler
@@ -121,16 +137,27 @@ func New(cfg Config) *Server {
 		maxUpload = DefaultMaxUpload
 	}
 	s := &Server{
-		maxUpload:   maxUpload,
-		bodyLimit:   maxUpload + maxFormOverhead,
-		tooLargeMsg: fmt.Sprintf("スキン画像が大きすぎます（上限 %d バイト）。", maxUpload),
-		files:       http.FileServerFS(web.FS),
-		staticTags:  buildStaticTags(web.FS),
+		maxUpload: maxUpload,
+		bodyLimit: maxUpload + maxFormOverhead,
+		brand:     cfg.Brand,
+
+		files:      http.FileServerFS(web.FS),
+		staticTags: buildStaticTags(web.FS),
+	}
+
+	// The catalogue is process-global state. main loads it (with any operator
+	// overrides) before constructing the server, so this only fills in a default
+	// when nothing has loaded yet - a test constructing a Server directly, say.
+	// Loading unconditionally here would silently discard the overrides main
+	// just applied; that bug shipped for one test run.
+	if i18n.Loaded() == false {
+		_ = i18n.Load("")
 	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/convert", s.handleConvert)
 	mux.HandleFunc("GET /healthz", s.handleHealthz)
+	mux.HandleFunc("GET /api/i18n/{lang}", s.handleI18n)
 	// One catch-all rather than extra method-specific patterns: net/http's
 	// ServeMux refuses to register a method-less "/api/convert" next to
 	// "GET /" ("matches fewer methods but has a more general path"), and a
@@ -153,14 +180,14 @@ func (s *Server) handleFallback(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/api/convert":
 		w.Header().Set("Allow", http.MethodPost)
-		s.writeError(w, http.StatusMethodNotAllowed, msgMethod)
+		s.writeError(w, r, http.StatusMethodNotAllowed, keyMethod)
 	case "/healthz":
 		w.Header().Set("Allow", http.MethodGet)
-		s.writeError(w, http.StatusMethodNotAllowed, msgMethod)
+		s.writeError(w, r, http.StatusMethodNotAllowed, keyMethod)
 	default:
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
-			s.writeError(w, http.StatusMethodNotAllowed, msgMethod)
+			s.writeError(w, r, http.StatusMethodNotAllowed, keyMethod)
 			return
 		}
 		s.serveStatic(w, r)
@@ -175,6 +202,56 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
 	io.WriteString(w, `{"ok":true}`)
+}
+
+// handleI18n serves one language's merged catalogue plus the brand overrides.
+//
+// The path segment is the language tag. An unknown tag is not a 404: a stale
+// bookmark or a hand-typed URL should render the UI in the default language
+// rather than show nothing.
+//
+// Caching: the response is a few KiB and changes only when the process
+// restarts (or, later, when an override reload happens), so it is revalidated
+// with the same content tag the static assets use rather than served
+// no-store.
+func (s *Server) handleI18n(w http.ResponseWriter, r *http.Request) {
+	lang := i18n.Lang(r.PathValue("lang"))
+	payload := i18n.PayloadFor(lang, s.brand)
+
+	body, err := json.Marshal(payload)
+	if err != nil {
+		s.writeError(w, r, http.StatusInternalServerError, keyInternal)
+		return
+	}
+
+	tag := fmt.Sprintf(`"%08x"`, fnv32a(body))
+	h := w.Header()
+	h.Set("Content-Type", contentTypeJSON)
+	h.Set("Content-Language", string(lang))
+	h.Set("Cache-Control", "public, max-age=300")
+	h.Set("ETag", tag)
+	h.Set("X-Content-Type-Options", "nosniff")
+	if match := r.Header.Get("If-None-Match"); match == tag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	writeBody(w, body)
+}
+
+func writeBody(w http.ResponseWriter, body []byte) {
+	h := w.Header()
+	h.Set("Content-Length", strconv.Itoa(len(body)))
+	w.Write(body)
+}
+
+// fnv32a is used only for a content tag; collision resistance is not needed.
+func fnv32a(b []byte) uint32 {
+	h := uint32(2166136261)
+	for _, c := range b {
+		h ^= uint32(c)
+		h *= 16777619
+	}
+	return h
 }
 
 // serveStatic serves the embedded UI.
@@ -234,14 +311,14 @@ func (s *Server) handleConvert(w http.ResponseWriter, r *http.Request) {
 	// below covers the same ground for chunked bodies, where Content-Length is
 	// absent or a lie.
 	if r.ContentLength > s.bodyLimit {
-		s.writeError(w, http.StatusBadRequest, s.tooLargeMsg)
+		s.writeError(w, r, http.StatusBadRequest, keyTooLarge)
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, s.bodyLimit)
 
 	skinPNG, optionsJSON, rejection := s.readUpload(r)
 	if rejection != "" {
-		s.writeError(w, http.StatusBadRequest, rejection)
+		s.writeError(w, r, http.StatusBadRequest, rejection)
 		return
 	}
 
@@ -250,7 +327,7 @@ func (s *Server) handleConvert(w http.ResponseWriter, r *http.Request) {
 		// ParseOptions wraps every failure in skin.ErrInvalidOptions and its
 		// text can contain the offending enum value; the client gets our fixed
 		// message, never that text.
-		s.writeError(w, http.StatusBadRequest, msgBadOptions)
+		s.writeError(w, r, http.StatusBadRequest, keyBadOptions)
 		return
 	}
 
@@ -271,11 +348,11 @@ func (s *Server) handleConvert(w http.ResponseWriter, r *http.Request) {
 	px, skinW, skinH, err := skin.DecodeSkin(bytes.NewReader(skinPNG))
 	if err != nil {
 		if errors.Is(err, skin.ErrRejectedSkin) {
-			s.writeError(w, http.StatusBadRequest, msgBadSkin)
+			s.writeError(w, r, http.StatusBadRequest, keyBadSkin)
 			return
 		}
 		// Not a rejected image but a failure to read it: a broken connection.
-		s.writeError(w, http.StatusBadRequest, msgBadBody)
+		s.writeError(w, r, http.StatusBadRequest, keyBadBody)
 		return
 	}
 	defer skin.Release(px)
@@ -298,19 +375,19 @@ func (s *Server) handleConvert(w http.ResponseWriter, r *http.Request) {
 	sprite, detected, err := skin.Render(px, opts)
 	if err != nil {
 		if errors.Is(err, skin.ErrInvalidOptions) {
-			s.writeError(w, http.StatusBadRequest, msgBadOptions)
+			s.writeError(w, r, http.StatusBadRequest, keyBadOptions)
 			return
 		}
 		// Unreachable by construction: DecodeSkin guarantees a 64x64 buffer and
 		// ParseOptions validated the option set. A 500 here is honest - it is
 		// our bug, not the client's.
-		s.writeError(w, http.StatusInternalServerError, msgInternal)
+		s.writeError(w, r, http.StatusInternalServerError, keyInternal)
 		return
 	}
 
 	b64, err := encodeSpriteBase64(sprite)
 	if err != nil {
-		s.writeError(w, http.StatusInternalServerError, msgInternal)
+		s.writeError(w, r, http.StatusInternalServerError, keyInternal)
 		return
 	}
 
@@ -349,7 +426,7 @@ func (s *Server) handleConvert(w http.ResponseWriter, r *http.Request) {
 func (s *Server) readUpload(r *http.Request) (skinPNG, optionsJSON []byte, rejection string) {
 	mr, err := r.MultipartReader()
 	if err != nil {
-		return nil, nil, msgNotMultipart
+		return nil, nil, keyNotMultipart
 	}
 
 	// The skin part's declared Content-Type is deliberately NOT checked.
@@ -367,45 +444,45 @@ func (s *Server) readUpload(r *http.Request) (skinPNG, optionsJSON []byte, rejec
 		}
 		if err != nil {
 			if isTooLarge(err) {
-				return nil, nil, s.tooLargeMsg
+				return nil, nil, keyTooLarge
 			}
-			return nil, nil, msgBadBody
+			return nil, nil, keyBadBody
 		}
 
 		switch part.FormName() {
 		case "skin":
 			if sawSkin {
 				part.Close()
-				return nil, nil, msgDuplicate
+				return nil, nil, keyDuplicate
 			}
 			data, err := readCapped(part, s.maxUpload)
 			part.Close()
 			if err != nil {
 				if isTooLarge(err) {
-					return nil, nil, s.tooLargeMsg
+					return nil, nil, keyTooLarge
 				}
-				return nil, nil, msgBadBody
+				return nil, nil, keyBadBody
 			}
 			if int64(len(data)) > s.maxUpload {
-				return nil, nil, s.tooLargeMsg
+				return nil, nil, keyTooLarge
 			}
 			skinPNG, sawSkin = data, true
 
 		case "options":
 			if sawOptions {
 				part.Close()
-				return nil, nil, msgDuplicate
+				return nil, nil, keyDuplicate
 			}
 			data, err := readCapped(part, maxOptionsBytes)
 			part.Close()
 			if err != nil {
 				if isTooLarge(err) {
-					return nil, nil, s.tooLargeMsg
+					return nil, nil, keyTooLarge
 				}
-				return nil, nil, msgBadBody
+				return nil, nil, keyBadBody
 			}
 			if int64(len(data)) > maxOptionsBytes {
-				return nil, nil, msgBadOptions
+				return nil, nil, keyBadOptions
 			}
 			optionsJSON, sawOptions = data, true
 
@@ -420,7 +497,7 @@ func (s *Server) readUpload(r *http.Request) (skinPNG, optionsJSON []byte, rejec
 	// cannot decode, so it falls through to the decoder and gets the
 	// not-a-PNG message. Only an absent part is "you forgot the file".
 	if !sawSkin {
-		return nil, nil, msgNoSkin
+		return nil, nil, keyNoSkin
 	}
 	return skinPNG, optionsJSON, ""
 }
@@ -442,21 +519,38 @@ func isTooLarge(err error) bool {
 
 // writeError emits the failure envelope. status is 400 for every rejection of
 // client input and 500 only for failures that cannot be blamed on the request.
-func (s *Server) writeError(w http.ResponseWriter, status int, msg string) {
-	if msg == "" {
-		msg = msgInternal
+//
+// msg is an i18n key ("srv.badSkin"), resolved against the request's
+// Accept-Language here rather than at the call site, so a new error path gets
+// translation for free. The resolved string is JSON-escaped instead of
+// interpolated raw, because catalogue text is operator-editable and may contain
+// quotes.
+func (s *Server) writeError(w http.ResponseWriter, r *http.Request, status int, key string) {
+	if key == "" {
+		key = keyInternal
 	}
+	lang := i18n.Match(r.Header.Get("Accept-Language"))
+	msg := i18n.Lookup(lang, key)
 	h := w.Header()
 	h.Set("Content-Type", contentTypeJSON)
+	h.Set("Content-Language", string(lang))
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
-	// msg is one of the constants above: no quotes, backslashes or control
-	// characters can appear in it, so it is safe to interpolate directly. Never
-	// pass err.Error() here.
-	body := fmt.Sprintf(`{"ok":false,"error":"%s"}`, msg)
+	// Still never err.Error(): only a catalogue value can reach this point.
+	body, err := json.Marshal(errorEnvelope{Ok: false, Error: msg})
+	if err != nil {
+		// json.Marshal on two strings cannot fail; keep the shape correct anyway.
+		body = []byte(`{"ok":false,"error":""}`)
+	}
 	h.Set("Content-Length", strconv.Itoa(len(body)))
 	w.WriteHeader(status)
-	io.WriteString(w, body)
+	w.Write(body)
+}
+
+// errorEnvelope is the failure document.
+type errorEnvelope struct {
+	Ok    bool   `json:"ok"`
+	Error string `json:"error"`
 }
 
 // conversionETag hashes the uploaded bytes together with the canonical option

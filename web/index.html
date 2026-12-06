@@ -67,62 +67,78 @@ input[type=color]:disabled{opacity:.4;cursor:not-allowed}   /* was invisible whe
 .stage.busy .veil{display:flex}
 .stage .veil .sp{width:26px;height:26px;border:3px solid var(--l);border-top-color:var(--a);border-radius:50%;animation:spin .8s linear infinite}
 @media(prefers-reduced-motion:reduce){.stage .veil .sp{animation-duration:2.4s}}
+
+/* Gate the page on the catalogue request so one language never flashes into
+   another. The boot script removes this class in a .then(), which runs even
+   when the fetch fails. */
+body.i18n-pending{visibility:hidden}
+/* Language switcher: three explicit choices rather than one cycling button, so
+   the next click is never a guess. */
+.langbar{margin-left:auto;display:flex;gap:4px}
+.langbar .lang{padding:3px 9px;font-size:12px;border-radius:6px;opacity:.65}
+.langbar .lang[aria-pressed=true]{opacity:1;border-color:var(--a);color:var(--a);font-weight:650}
+/* Operator logo sits beside the wordmark; hidden until one is configured. */
+#logo{height:34px;width:auto;max-width:180px;object-fit:contain}
 </style>
 </head>
-<body>
+<body class="i18n-pending">
 <header>
-<h1>SkinSprite Studio<small data-en="Minecraft skin PNG → 2D pixel sprite">Minecraft スキン PNG → 2D ピクセルスプライト</small></h1>
-<button type="button" class="lang" id="lang" aria-label="Language / 言語">EN</button>
+<h1><span id="brandTitle">SkinSprite Studio</span><small id="brandSubtitle">Minecraft スキン PNG → 2D ピクセルスプライト</small></h1>
+<img id="logo" alt="" hidden>
+<!-- Language: three explicit choices are easier to scan than a cycle button,
+     and there is no ambiguity about what clicking it will do next. -->
+<nav class="langbar" id="langbar" aria-label="Language"></nav>
 </header>
 <main>
 <section class="panel controls" id="ctl">
-<h2 data-en="Skin image">スキン画像</h2>
-<label class="drop" id="drop"><input class="vh" type="file" id="file" accept="image/png,.png"><span data-en="Pick a PNG or drop it here (1 MB max)">PNG を選ぶ／ここにドロップ（1 MB まで）</span></label>
+<h2 data-i18n="sec.skin">スキン画像</h2>
+<label class="drop" id="drop"><input class="vh" type="file" id="file" accept="image/png,.png"><span data-i18n="drop.pick">PNG を選ぶ／ここにドロップ（1 MB まで）</span></label>
 <img id="thumb" alt="" hidden>
-<h2 class="s" data-en="Pose">ポーズ</h2>
+<h2 class="s" data-i18n="sec.pose">ポーズ</h2>
 <!-- Six thumbnails at once. Each button is its own preview request, so the
      visitor compares poses visually instead of cycling a select. The select is
      kept as the value holder the rest of the script reads. -->
 <div class="poses" id="poses" role="group" aria-labelledby="poseLbl"></div>
-<span class="sr" id="poseLbl" data-en="Pose">ポーズ</span>
+<span class="sr" id="poseLbl" data-i18n="sec.pose">ポーズ</span>
 <select id="pose" class="sr" tabindex="-1" aria-hidden="true"><option>standing</option><option>both-up</option><option>both-legs-up</option><option>one-up</option><option>crouching</option><option>head-only</option></select>
-<h2 class="s" data-en="Options">設定</h2>
+<h2 class="s" data-i18n="sec.options">設定</h2>
 <!-- Values are the wire enums verbatim; the API accepts only these spellings. -->
-<label class="f"><b data-en="Model">モデル</b><select id="model"><option value="auto" data-en="auto (detect)">auto（自動判定）</option><option>wide</option><option>slim</option></select></label>
-<label class="f"><b data-en="View">向き</b><select id="view"><option>right</option><option>left</option></select></label>
-<label class="f"><b data-en="Hat layer">帽子レイヤー</b><select id="hatLayer"><option>outer</option><option>flat</option><option>off</option></select></label>
-<label class="f"><b data-en="Background">背景</b><select id="bg"><option>transparent</option><option>circle</option><option>solid</option></select></label>
-<label class="f"><b data-en="Background colour">背景色</b><input type="color" id="bgColor" value="#ffffff"></label>
-<label class="f"><b data-en="Outline">輪郭線</b><select id="outline"><option>0</option><option>1</option><option>2</option></select></label>
-<label class="f"><b data-en="Shading (AO)">陰影 (AO)</b><span class="row"><input type="range" id="shading" min="0" max="100" value="0" aria-describedby="shOut"><output id="shOut">0</output></span></label>
-<button type="button" class="primary" id="convert" data-en="Convert">変換</button>
+<label class="f"><b data-i18n="opt.model">モデル</b><select id="model"><option value="auto" data-i18n="opt.modelAuto">auto（自動判定）</option><option>wide</option><option>slim</option></select></label>
+<label class="f"><b data-i18n="opt.view">向き</b><select id="view"><option>right</option><option>left</option></select></label>
+<label class="f"><b data-i18n="opt.hatLayer">帽子レイヤー</b><select id="hatLayer"><option>outer</option><option>flat</option><option>off</option></select></label>
+<label class="f"><b data-i18n="opt.background">背景</b><select id="bg"><option>transparent</option><option>circle</option><option>solid</option></select></label>
+<label class="f"><b data-i18n="opt.bgColor">背景色</b><input type="color" id="bgColor" value="#ffffff"></label>
+<label class="f"><b data-i18n="opt.outline">輪郭線</b><select id="outline"><option>0</option><option>1</option><option>2</option></select></label>
+<label class="f"><b data-i18n="opt.shading">陰影 (AO)</b><span class="row"><input type="range" id="shading" min="0" max="100" value="0" aria-describedby="shOut"><output id="shOut">0</output></span></label>
+<button type="button" class="primary" id="convert" data-i18n="btn.convert">変換</button>
 </section>
 <section class="panel preview">
-<h2 data-en="Preview">プレビュー</h2>
+<h2 data-i18n="sec.preview">プレビュー</h2>
 <div class="stage" id="stage">
 <div><canvas id="out" width="800" height="800" role="img" aria-label="Rendered sprite preview"></canvas></div>
 <div class="veil" aria-hidden="true"><span class="sp"></span></div>
 </div>
 <p id="meta" aria-live="polite"></p>
-<button type="button" id="save" data-en="Save PNG" disabled>PNG を保存</button>
-<p class="hint" data-en="Background is composited in your browser.">背景はブラウザ側で合成します。</p><p class="err" id="err" role="alert" hidden><b data-en="Server error">サーバーからのエラー</b><span id="errText"></span></p>
+<button type="button" id="save" data-i18n="btn.save" disabled>PNG を保存</button>
+<p class="hint" data-i18n="hint.background">背景はブラウザ側で合成します。</p><p class="err" id="err" role="alert" hidden><b data-i18n="err.serverTitle">サーバーからのエラー</b><span id="errText"></span></p>
 <noscript><p class="err">JavaScript が必要です / required.</p></noscript>
 </section>
 </main>
 <script>
 (function(){"use strict";
-/* Markup is Japanese (works before JS and with JS off); English is in data-en.
-   The server returns a transparent character and ignores the background, so
-   the fill and the scaled preview are composited here. */
-var SIG=[137,80,78,71,13,10,26,10],MAX=1<<20,O=800,FIT=.85,lang="ja";
+/* Every label comes from GET /api/i18n/{lang}. The markup carries Japanese as a
+   pre-JS fallback and a data-i18n key on each translatable node; this script
+   replaces those with the catalogue and only then reveals the page, so the
+   visitor never sees one language flash into another.
+   The server returns a transparent character and ignores the background, so the
+   fill and the scaled preview are composited here. */
+var SIG=[137,80,78,71,13,10,26,10],MAX=1<<20,O=800,FIT=.85;
 var POSES=["standing","both-up","both-legs-up","one-up","crouching","head-only"];
-var T={
-ja:{busy:"変換中…",go:"変換",big:"大きすぎます（{n} MB / 1 MB まで）。",typ:"PNG を選んでください。",rd:"読み込めませんでした。",net:"通信に失敗しました。",jsn:"応答を解釈できません。",drw:"描画できません。",mt:"{w}×{h} → {dw}×{dh}（×{s}）",dt:"自動判定: {m}",pose:"ポーズ"},
-en:{busy:"Converting…",go:"Convert",big:"Too large ({n} MB / 1 MB max).",typ:"Pick a PNG.",rd:"Read failed.",net:"Request failed.",jsn:"Bad response.",drw:"Draw failed.",mt:"{w}×{h} → {dw}×{dh} (×{s})",dt:"Detected: {m}",pose:"Pose"}};
-var L=T.ja,f=null,res=null,seq=0,tm=0,i,n;
-var EN=document.querySelectorAll("[data-en]"),JP=[];
+var brand={},L={},f=null,res=null,seq=0,tm=0,i,n,lang="ja",LANGS=["zh","zh-TW","en","ja"];
+var LANGNAME={"zh":"中文","zh-TW":"繁體","en":"EN","ja":"日本語"};
 function $(s){return document.getElementById(s);}
-function fmt(s,o){return s.replace(/\{(\w+)\}/g,function(_,k){return o[k]||"";});}
+function t(key){return L[key]||key;}
+function fmt(s,o){return s.replace(/\{(\w+)\}/g,function(_,k){return o[k]==null?"":o[k];});}
 function fail(m){
 /* Degrade honestly: drop the stale sprite, so neither the canvas nor the save
    button pretends to show the result of the change that failed. */
@@ -137,16 +153,92 @@ $("errText").textContent=m;$("err").hidden=false;
    is still in flight. */
 function setBusy(on){
 $("convert").disabled=on;
-$("convert").textContent=on?L.busy:L.go;
+$("convert").textContent=on?t("btn.busy"):t("btn.convert");
 $("stage").classList.toggle("busy",on);
 }
-function applyLang(){
-for(n=0;n<EN.length;n++)EN[n].textContent=lang==="en"?EN[n].getAttribute("data-en"):JP[n];
-L=T[lang];document.documentElement.lang=lang;
-$("lang").textContent=lang==="en"?"JA":"EN";
-$("convert").textContent=$("convert").disabled?L.busy:L.go;
-$("poseLbl").textContent=L.pose;
+/* Replace every data-i18n node, the title, and the language switcher. */
+function applyCatalogue(){
+/* Title and subtitle default to the catalogue and are overridden by the brand
+   block afterwards; applying them here keeps a language switch correct even
+   when the operator configured no brand. */
+if(!brand.title)$("brandTitle").textContent=t("ui.title");
+if(!brand.subtitle)$("brandSubtitle").textContent=t("ui.subtitle");
+var nodes=document.querySelectorAll("[data-i18n]");
+for(n=0;n<nodes.length;n++){
+var k=nodes[n].getAttribute("data-i18n");
+var v=t(k);
+if(v!==k)nodes[n].textContent=v;
+}
+document.documentElement.lang=lang;
+$("convert").textContent=$("convert").disabled?t("btn.busy"):t("btn.convert");
+$("poseLbl").textContent=t("sec.pose");
+buildLangbar();
 if(res)meta(res);
+}
+function buildLangbar(){
+var host=$("langbar");
+if(!host)return;
+host.innerHTML="";
+for(var k=0;k<LANGS.length;k++){
+(function(code){
+var b=document.createElement("button");
+b.type="button";b.className="lang";b.setAttribute("data-lang",code);
+b.setAttribute("aria-pressed",code===lang?"true":"false");
+b.textContent=LANGNAME[code]||code;
+host.appendChild(b);
+})(LANGS[k]);
+}
+}
+/* Pick the language: explicit choice, then stored choice, then the browser's
+   preference resolved by this host's own Accept-Language handling. */
+function pickLang(){
+var q=null;
+try{q=new URLSearchParams(location.search).get("lang");}catch(e){}
+if(q&&LANGS.indexOf(q)>=0)return q;
+try{var s=localStorage.getItem("sss.lang");if(s&&LANGS.indexOf(s)>=0)return s;}catch(e){}
+return "";
+}
+/* Fetch one catalogue and apply it. Resolves even on failure: a missing
+   catalogue must not leave the page hidden behind the i18n gate. */
+function loadLang(code){
+var url="/api/i18n/"+encodeURIComponent(code||"");
+return fetch(url,{headers:{Accept:"application/json"}}).then(function(r){
+if(!r.ok)throw new Error("HTTP "+r.status);
+return r.json();
+}).then(function(j){
+lang=j.lang||"ja";
+L=j.messages||{};
+if(j.languages&&j.languages.length)LANGS=j.languages;
+applyBrand(j.brand||{});
+applyCatalogue();
+try{localStorage.setItem("sss.lang",lang);}catch(e){}
+}).catch(function(){
+/* No catalogue: keep the Japanese fallback already in the markup and reveal
+   the page anyway. L stays empty, so t() returns keys - visible, not blank. */
+lang="ja";applyCatalogue();
+});
+}
+/* Brand: only override what the operator actually set. */
+function applyBrand(b){
+brand=b||{};
+if(b.title)$("brandTitle").textContent=b.title;
+if(b.subtitle)$("brandSubtitle").textContent=b.subtitle;
+var logo=b.logo||b.logoUrl;
+if(logo){
+var im=$("logo");im.src=logo;im.hidden=false;
+im.alt=$("brandTitle").textContent;
+}
+var fav=b.favicon||b.faviconUrl;
+if(fav){
+var link=document.querySelector("link[rel=icon]");
+if(!link){link=document.createElement("link");link.rel="icon";document.head.appendChild(link);}
+link.href=fav;
+}
+if(b.accent){
+/* Accent is sanitised server-side to CSS colour characters; it is applied as a
+   custom property so the stylesheet keeps its own structure. */
+document.documentElement.style.setProperty("--a",b.accent);
+}
 }
 function draw(){
 var g=$("out").getContext("2d");
@@ -165,8 +257,8 @@ return{s:s,dw:dw,dh:dh};
 }
 function meta(r){
 var d=draw()||{s:1,dw:r.w,dh:r.h};
-var s=fmt(L.mt,{w:r.w,h:r.h,dw:d.dw,dh:d.dh,s:d.s});
-$("meta").textContent=r.model?s+" · "+fmt(L.dt,{m:r.model}):s;
+var s=fmt(t("meta.size"),{w:r.w,h:r.h,dw:d.dw,dh:d.dh,s:d.s});
+$("meta").textContent=r.model?s+" · "+fmt(t("meta.detected"),{m:r.model}):s;
 }
 function show(v){
 var im=new Image();
@@ -174,7 +266,7 @@ im.onload=function(){
 res={img:im,w:im.naturalWidth,h:im.naturalHeight,model:(v.skin&&v.skin.detectedModel)||""};
 $("err").hidden=true;$("save").disabled=false;meta(res);
 };
-im.onerror=function(){res=null;$("save").disabled=true;fail(L.drw);};
+im.onerror=function(){res=null;$("save").disabled=true;fail(t("err.drawFailed"));};
 im.src="data:image/png;base64,"+v.character.base64;
 }
 function busy(on){setBusy(on);}
@@ -224,12 +316,12 @@ to=setTimeout(function(){ac.abort();},30000);
 fetch("/api/convert",init).then(function(r){
 return r.text().then(function(txt){
 var j=null;try{j=JSON.parse(txt);}catch(e){}
-if(!j){cb({err:L.jsn+" (HTTP "+r.status+")"});return;}
+if(!j){cb({err:t("err.badResponse")+" (HTTP "+r.status+")"});return;}
 if(j.ok!==true){cb({err:j.error||"HTTP "+r.status});return;}
-if(!j.value||!j.value.character||!j.value.character.base64){cb({err:L.jsn});return;}
+if(!j.value||!j.value.character||!j.value.character.base64){cb({err:t("err.badResponse")});return;}
 cb({value:j.value});
 });
-}).catch(function(){cb({err:L.net});})
+}).catch(function(){cb({err:t("err.network")});})
 .then(function(){if(to)clearTimeout(to);});
 }
 /* Paint every thumbnail. Failures blank that cell instead of leaving a stale
@@ -287,7 +379,7 @@ request($("pose").value,function(r){
 if(gen!==seq)return;
 if(r&&r.err)fail(r.err);
 else if(r&&r.value)show(r.value);
-else fail(L.jsn);
+else fail(t("err.badResponse"));
 busy(false);
 });
 }
@@ -306,13 +398,13 @@ return b<1024?b+" B":Math.round(b/1024)+" KB";
 function take(x){
 if(!x)return;
 $("err").hidden=true;
-if(x.size>MAX){fail(fmt(L.big,{n:(x.size/MAX).toFixed(2)}));return;}
-if(x.type&&x.type!=="image/png"){fail(L.typ);return;}
+if(x.size>MAX){fail(fmt(t("err.tooLarge"),{n:(x.size/MAX).toFixed(2)}));return;}
+if(x.type&&x.type!=="image/png"){fail(t("err.notPng"));return;}
 var fr=new FileReader();
-fr.onerror=function(){fail(L.rd);};
+fr.onerror=function(){fail(t("err.readFailed"));};
 fr.onload=function(){
 var d=sniff(fr.result);
-if(!d){fail(L.typ);return;}
+if(!d){fail(t("err.notPng"));return;}
 f=x;res=null;$("save").disabled=true;$("meta").textContent="";
 var im=$("thumb"),u=URL.createObjectURL(x);
 im.onload=function(){URL.revokeObjectURL(u);};
@@ -337,8 +429,6 @@ setTimeout(function(){URL.revokeObjectURL(u);a.remove();},5000);
 }
 function soon(){if(!f)return;clearTimeout(tm);tm=setTimeout(convert,220);}
 (function init(){
-for(i=0;i<EN.length;i++)JP[i]=EN[i].textContent;
-try{var v=localStorage.getItem("sss.lang");if(v==="en"||v==="ja")lang=v;}catch(e){}
 document.addEventListener("click",function(e){
 var t=e.target;
 /* A pose thumbnail selects that pose and re-converts just the main preview. */
@@ -352,10 +442,10 @@ clearTimeout(tm);convert();
 }
 return;
 }
-if(t.id==="lang"){
-lang=lang==="en"?"ja":"en";
-try{localStorage.setItem("sss.lang",lang);}catch(x){}
-applyLang();
+var lb=t.closest?t.closest(".lang"):null;
+if(lb){
+var want=lb.getAttribute("data-lang");
+if(want&&want!==lang){loadLang(want);}
 }else if(t.id==="convert"){clearTimeout(tm);convert();}
 else if(t.id==="save")save();
 });
@@ -389,7 +479,10 @@ window.addEventListener("dragover",function(e){e.preventDefault();});
 window.addEventListener("drop",function(e){e.preventDefault();});
 $("bgColor").disabled=$("bg").value==="transparent";
 buildPoseGrid();
-applyLang();
+/* Reveal only after the catalogue is in place, so the Japanese fallback never
+   flashes before the visitor's language. The catch inside loadLang guarantees
+   the class is removed even when the request fails. */
+loadLang(pickLang()).then(function(){document.body.classList.remove("i18n-pending");});
 })();
 })();
 </script>

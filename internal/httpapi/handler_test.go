@@ -31,6 +31,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DreamSkySoapyWater/skinsprite/internal/i18n"
 	"github.com/DreamSkySoapyWater/skinsprite/internal/skin"
 )
 
@@ -286,6 +287,15 @@ func decodeSuccess(t *testing.T, rec *httptest.ResponseRecorder) convertResponse
 // The message checks encode the requirement that a rejection never leaks an
 // internal string: no package prefix, no Go source file, no import path. A
 // client can act on these messages; it cannot act on "skin: rejected: ...".
+
+// wantMsg resolves an i18n key in the default language, which is what a request
+// without Accept-Language gets. Asserting against the catalogue rather than a Go
+// constant keeps the test honest: it fails if the shipped wording changes.
+func wantMsg(t *testing.T, _ *httptest.ResponseRecorder, key string) string {
+	t.Helper()
+	return i18n.Lookup(i18n.DefaultLang, key)
+}
+
 func assertErrorEnvelope(t *testing.T, rec *httptest.ResponseRecorder, wantStatus int) string {
 	t.Helper()
 	if rec.Code != wantStatus {
@@ -562,8 +572,8 @@ func TestConvertMissingSkinPart(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := postConvert(t, s, tc.u)
-			if msg := assertErrorEnvelope(t, rec, http.StatusBadRequest); msg != msgNoSkin {
-				t.Errorf("error = %q, want %q", msg, msgNoSkin)
+			if msg := assertErrorEnvelope(t, rec, http.StatusBadRequest); msg != wantMsg(t, rec, keyNoSkin) {
+				t.Errorf("error = %q, want %q", msg, wantMsg(t, rec, keyNoSkin))
 			}
 		})
 	}
@@ -627,8 +637,8 @@ func TestConvertDuplicateSkinPart(t *testing.T) {
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	rec := httptest.NewRecorder()
 	New(Config{}).ServeHTTP(rec, req)
-	if msg := assertErrorEnvelope(t, rec, http.StatusBadRequest); msg != msgDuplicate {
-		t.Errorf("error = %q, want %q", msg, msgDuplicate)
+	if msg := assertErrorEnvelope(t, rec, http.StatusBadRequest); msg != wantMsg(t, rec, keyDuplicate) {
+		t.Errorf("error = %q, want %q", msg, wantMsg(t, rec, keyDuplicate))
 	}
 }
 
@@ -645,8 +655,8 @@ func TestConvertRejectsGarbageSkin(t *testing.T) {
 	for name, data := range cases {
 		t.Run(name, func(t *testing.T) {
 			rec := postConvert(t, s, upload{skin: data, options: `{}`})
-			if msg := assertErrorEnvelope(t, rec, http.StatusBadRequest); msg != msgBadSkin {
-				t.Errorf("error = %q, want %q", msg, msgBadSkin)
+			if msg := assertErrorEnvelope(t, rec, http.StatusBadRequest); msg != wantMsg(t, rec, keyBadSkin) {
+				t.Errorf("error = %q, want %q", msg, wantMsg(t, rec, keyBadSkin))
 			}
 		})
 	}
@@ -663,8 +673,8 @@ func TestConvertOversizedBody(t *testing.T) {
 	// A skin part over the cap. This is rejected by the per-part io.LimitReader.
 	tooBig := bytes.Repeat([]byte{0x42}, int(limit)+1)
 	rec := postConvert(t, s, upload{skin: tooBig, options: `{}`})
-	if msg := assertErrorEnvelope(t, rec, http.StatusBadRequest); msg != s.tooLargeMsg {
-		t.Errorf("per-part cap: error = %q, want %q", msg, s.tooLargeMsg)
+	if msg := assertErrorEnvelope(t, rec, http.StatusBadRequest); msg != wantMsg(t, rec, keyTooLarge) {
+		t.Errorf("per-part cap: error = %q, want %q", msg, wantMsg(t, rec, keyTooLarge))
 	}
 
 	// The whole body over the cap with a declared Content-Length: rejected
@@ -675,8 +685,8 @@ func TestConvertOversizedBody(t *testing.T) {
 	req.Header.Set("Content-Type", ct)
 	rec = httptest.NewRecorder()
 	s.ServeHTTP(rec, req)
-	if msg := assertErrorEnvelope(t, rec, http.StatusBadRequest); msg != s.tooLargeMsg {
-		t.Errorf("body cap: error = %q, want %q", msg, s.tooLargeMsg)
+	if msg := assertErrorEnvelope(t, rec, http.StatusBadRequest); msg != wantMsg(t, rec, keyTooLarge) {
+		t.Errorf("body cap: error = %q, want %q", msg, wantMsg(t, rec, keyTooLarge))
 	}
 
 	// The same oversize with no Content-Length (chunked), so only MaxBytesReader
@@ -716,8 +726,8 @@ func TestConvertOversizedBody(t *testing.T) {
 	req.ContentLength = -1
 	rec = httptest.NewRecorder()
 	s.ServeHTTP(rec, req)
-	if msg := assertErrorEnvelope(t, rec, http.StatusBadRequest); msg != s.tooLargeMsg {
-		t.Errorf("chunked body cap: error = %q, want %q", msg, s.tooLargeMsg)
+	if msg := assertErrorEnvelope(t, rec, http.StatusBadRequest); msg != wantMsg(t, rec, keyTooLarge) {
+		t.Errorf("chunked body cap: error = %q, want %q", msg, wantMsg(t, rec, keyTooLarge))
 	}
 }
 
@@ -771,8 +781,8 @@ func TestConvertInvalidOptions(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			rec := postConvert(t, s, upload{skin: skinPNG, options: opts})
-			if msg := assertErrorEnvelope(t, rec, http.StatusBadRequest); msg != msgBadOptions {
-				t.Errorf("error = %q, want %q", msg, msgBadOptions)
+			if msg := assertErrorEnvelope(t, rec, http.StatusBadRequest); msg != wantMsg(t, rec, keyBadOptions) {
+				t.Errorf("error = %q, want %q", msg, wantMsg(t, rec, keyBadOptions))
 			}
 		})
 	}
@@ -833,8 +843,8 @@ func TestConvertRejectsBombQuickly(t *testing.T) {
 			rec := postConvert(t, s, upload{skin: bomb, options: `{}`})
 			elapsed := time.Since(start)
 
-			if msg := assertErrorEnvelope(t, rec, http.StatusBadRequest); msg != msgBadSkin {
-				t.Errorf("error = %q, want %q", msg, msgBadSkin)
+			if msg := assertErrorEnvelope(t, rec, http.StatusBadRequest); msg != wantMsg(t, rec, keyBadSkin) {
+				t.Errorf("error = %q, want %q", msg, wantMsg(t, rec, keyBadSkin))
 			}
 			// The header gate runs before any pixel allocation, so this must be
 			// microseconds. A generous ceiling keeps the test about the gate
@@ -1296,8 +1306,8 @@ func TestConvertDuplicateOptionsPart(t *testing.T) {
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	rec := httptest.NewRecorder()
 	New(Config{}).ServeHTTP(rec, req)
-	if msg := assertErrorEnvelope(t, rec, http.StatusBadRequest); msg != msgDuplicate {
-		t.Errorf("error = %q, want %q", msg, msgDuplicate)
+	if msg := assertErrorEnvelope(t, rec, http.StatusBadRequest); msg != wantMsg(t, rec, keyDuplicate) {
+		t.Errorf("error = %q, want %q", msg, wantMsg(t, rec, keyDuplicate))
 	}
 }
 

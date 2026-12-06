@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/DreamSkySoapyWater/skinsprite/internal/httpapi"
+	"github.com/DreamSkySoapyWater/skinsprite/internal/i18n"
 )
 
 // defaultAddr is the address the server binds when -addr is not given. It is
@@ -80,6 +81,7 @@ func main() {
 type options struct {
 	addr      string
 	maxUpload byteSize
+	i18nDir   string
 }
 
 // parseFlags parses args into options. It is separate from run so tests can
@@ -96,6 +98,7 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 	opts := options{maxUpload: byteSize(httpapi.DefaultMaxUpload)}
 	fs.StringVar(&opts.addr, "addr", defaultAddr, "TCP listen address (host:port; the port may be 0 to pick a free one)")
 	fs.Var(&opts.maxUpload, "max-upload", "largest accepted skin PNG, as bytes or with a B/KiB/MiB suffix")
+	fs.StringVar(&opts.i18nDir, "i18n-dir", "", "directory of translation overrides (zh.json, zh-TW.json, en.json, ja.json) and brand files; empty means built-in text only")
 	if err := fs.Parse(args); err != nil {
 		return options{}, err
 	}
@@ -117,10 +120,21 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	}
 	addr, maxUpload := opts.addr, opts.maxUpload
 
+	// Catalogue and brand overrides are read once, before the listener opens:
+	// a bad override file is a start-up error, not a surprise on the first
+	// request that needs it.
+	if err := i18n.Load(opts.i18nDir); err != nil {
+		return err
+	}
+	brand, err := i18n.LoadBrand(opts.i18nDir)
+	if err != nil {
+		return err
+	}
+
 	logger := slog.New(slog.NewJSONHandler(stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	logger = logger.With("service", "skinsprite")
 
-	handler := httpapi.New(httpapi.Config{MaxUpload: int64(maxUpload)})
+	handler := httpapi.New(httpapi.Config{MaxUpload: int64(maxUpload), Brand: brand})
 	srv := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: readHeaderTimeout,

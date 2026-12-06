@@ -60,6 +60,7 @@ curl -F 'skin=@skin.png;type=image/png' \
 | 已实现 | `hatLayer`：off / flat / outer |
 | 已实现 | `POST /api/convert`，multipart 响应，JSON + base64 PNG |
 | 已实现 | 浏览器端预览与背景渲染（线上枚举是 `circle` / `solid` / `transparent`，没有 `square`） |
+| 已实现 | 界面四语：简体中文 / 繁體中文 / English / 日本語；管理员可用 `-i18n-dir` 替换全部文案与品牌（[docs/i18n.md](docs/i18n.md)） |
 | — | 64×32 legacy 皮肤：**v1 不支持**，线上原站也拒绝，见 [docs/parity.md](docs/parity.md) |
 
 `model=auto`（slim/wide 自动判定）为**近似实现**：按 slim 专用空区的 alpha 测试加「全透明→slim」兜底，

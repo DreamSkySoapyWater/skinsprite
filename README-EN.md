@@ -64,6 +64,7 @@ Failures are HTTP 400 with `{"ok":false,"error":"..."}`.
 | done | `hatLayer`: off / flat / outer |
 | done | `POST /api/convert`, multipart in, JSON + base64 PNG out |
 | done | Browser-side preview and background rendering (wire values are `circle` / `solid` / `transparent`; there is no `square`) |
+| done | UI in four languages: Simplified Chinese / Traditional Chinese / English / Japanese; an administrator can replace every string and the branding with `-i18n-dir` ([docs/i18n-EN.md](docs/i18n-EN.md)) |
 | — | 64×32 legacy skins: **not supported in v1** — upstream rejects them too; see [docs/parity-EN.md](docs/parity-EN.md) |
 
 `model=auto` (slim/wide detection) is an **approximation**: alpha tests over the slim-only
