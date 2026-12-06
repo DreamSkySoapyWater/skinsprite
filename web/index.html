@@ -14,7 +14,10 @@ header,main{max-width:1120px;margin:0 auto}
 header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
 h1{font-size:15px;font-weight:650;margin:0}h1 small{display:block;font-size:12px;color:var(--m)}
 main{display:grid;grid-template-columns:340px minmax(0,1fr);gap:16px;align-items:start}
-@media(max-width:800px){main{grid-template-columns:1fr}}
+/* Below 800px the preview is what the visitor came for, so it moves ABOVE the
+   options instead of being pushed below ten form controls. */
+.preview{order:1}.controls{order:2}
+@media(min-width:801px){.preview{order:2}.controls{order:1}}
 .panel{background:var(--c);border:1px solid var(--l);border-radius:12px;padding:14px}
 h2{font-size:11px;color:var(--m);font-weight:650;margin:0 0 10px}h2.s{margin-top:16px}
 .f{display:block;margin:0 0 10px}.f>b{display:block;color:var(--m);margin-bottom:4px}
@@ -35,6 +38,35 @@ button:hover:not(:disabled){border-color:var(--a)}button:disabled{opacity:.45;cu
 #save{width:100%;margin-top:10px}
 .err{margin:10px 0 0;padding:8px 10px;border-radius:8px;background:var(--eb);color:var(--e);border:1px solid currentColor;word-break:break-word}
 .err b{display:block;font-size:11px;letter-spacing:.06em;opacity:.8}
+
+/* A visible focus ring everywhere: the default outline is invisible against the
+   panel border in dark mode, which makes keyboard use guesswork. */
+:focus-visible{outline:2px solid var(--a);outline-offset:2px;border-radius:6px}
+input[type=color]:disabled{opacity:.4;cursor:not-allowed}   /* was invisible when off */
+.sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+
+/* Pose grid: six thumbnails at once instead of a select the visitor has to
+   cycle through one at a time. */
+.poses{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 10px}
+.pose{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 4px;border:1.5px solid var(--l);border-radius:9px;background:var(--c);cursor:pointer;color:var(--m);font-size:10px;line-height:1.2}
+.pose:hover{border-color:var(--a)}
+.pose[aria-pressed=true]{border-color:var(--a);color:var(--a);box-shadow:inset 0 0 0 1px var(--a)}
+.pose img{width:100%;max-width:56px;height:auto;image-rendering:pixelated;display:block}
+.pose canvas{width:100%;max-width:56px;height:auto;image-rendering:pixelated;display:block}
+.pose.busy .pv{opacity:.35}
+.pose .pv{aspect-ratio:1;display:flex;align-items:center;justify-content:center;width:100%}
+.pose .nm{font-size:9px;letter-spacing:.02em}
+.pose .sp{width:14px;height:14px;border:2px solid var(--l);border-top-color:var(--a);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.pose .sp{animation-duration:2.4s}}
+
+/* Loading state on the main preview: the canvas dims and a spinner overlays it,
+   so a slow round trip never looks like "the button did nothing". */
+.stage{position:relative}
+.stage .veil{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.06);border-radius:8px}
+.stage.busy .veil{display:flex}
+.stage .veil .sp{width:26px;height:26px;border:3px solid var(--l);border-top-color:var(--a);border-radius:50%;animation:spin .8s linear infinite}
+@media(prefers-reduced-motion:reduce){.stage .veil .sp{animation-duration:2.4s}}
 </style>
 </head>
 <body>
@@ -43,26 +75,35 @@ button:hover:not(:disabled){border-color:var(--a)}button:disabled{opacity:.45;cu
 <button type="button" class="lang" id="lang" aria-label="Language / 言語">EN</button>
 </header>
 <main>
-<section class="panel" id="ctl">
+<section class="panel controls" id="ctl">
 <h2 data-en="Skin image">スキン画像</h2>
 <label class="drop" id="drop"><input class="vh" type="file" id="file" accept="image/png,.png"><span data-en="Pick a PNG or drop it here (1 MB max)">PNG を選ぶ／ここにドロップ（1 MB まで）</span></label>
 <img id="thumb" alt="" hidden>
+<h2 class="s" data-en="Pose">ポーズ</h2>
+<!-- Six thumbnails at once. Each button is its own preview request, so the
+     visitor compares poses visually instead of cycling a select. The select is
+     kept as the value holder the rest of the script reads. -->
+<div class="poses" id="poses" role="group" aria-labelledby="poseLbl"></div>
+<span class="sr" id="poseLbl" data-en="Pose">ポーズ</span>
+<select id="pose" class="sr" tabindex="-1" aria-hidden="true"><option>standing</option><option>both-up</option><option>both-legs-up</option><option>one-up</option><option>crouching</option><option>head-only</option></select>
 <h2 class="s" data-en="Options">設定</h2>
 <!-- Values are the wire enums verbatim; the API accepts only these spellings. -->
 <label class="f"><b data-en="Model">モデル</b><select id="model"><option value="auto" data-en="auto (detect)">auto（自動判定）</option><option>wide</option><option>slim</option></select></label>
 <label class="f"><b data-en="View">向き</b><select id="view"><option>right</option><option>left</option></select></label>
-<label class="f"><b data-en="Pose">ポーズ</b><select id="pose"><option>standing</option><option>both-up</option><option>both-legs-up</option><option>one-up</option><option>crouching</option><option>head-only</option></select></label>
 <label class="f"><b data-en="Hat layer">帽子レイヤー</b><select id="hatLayer"><option>outer</option><option>flat</option><option>off</option></select></label>
 <label class="f"><b data-en="Background">背景</b><select id="bg"><option>transparent</option><option>circle</option><option>solid</option></select></label>
 <label class="f"><b data-en="Background colour">背景色</b><input type="color" id="bgColor" value="#ffffff"></label>
 <label class="f"><b data-en="Outline">輪郭線</b><select id="outline"><option>0</option><option>1</option><option>2</option></select></label>
-<label class="f"><b data-en="Shading (AO)">陰影 (AO)</b><span class="row"><input type="range" id="shading" min="0" max="100" value="0"><output id="shOut">0</output></span></label>
+<label class="f"><b data-en="Shading (AO)">陰影 (AO)</b><span class="row"><input type="range" id="shading" min="0" max="100" value="0" aria-describedby="shOut"><output id="shOut">0</output></span></label>
 <button type="button" class="primary" id="convert" data-en="Convert">変換</button>
 </section>
-<section class="panel">
+<section class="panel preview">
 <h2 data-en="Preview">プレビュー</h2>
-<div><canvas id="out" width="800" height="800"></canvas></div>
-<p id="meta"></p>
+<div class="stage" id="stage">
+<div><canvas id="out" width="800" height="800" role="img" aria-label="Rendered sprite preview"></canvas></div>
+<div class="veil" aria-hidden="true"><span class="sp"></span></div>
+</div>
+<p id="meta" aria-live="polite"></p>
 <button type="button" id="save" data-en="Save PNG" disabled>PNG を保存</button>
 <p class="hint" data-en="Background is composited in your browser.">背景はブラウザ側で合成します。</p><p class="err" id="err" role="alert" hidden><b data-en="Server error">サーバーからのエラー</b><span id="errText"></span></p>
 <noscript><p class="err">JavaScript が必要です / required.</p></noscript>
@@ -74,9 +115,10 @@ button:hover:not(:disabled){border-color:var(--a)}button:disabled{opacity:.45;cu
    The server returns a transparent character and ignores the background, so
    the fill and the scaled preview are composited here. */
 var SIG=[137,80,78,71,13,10,26,10],MAX=1<<20,O=800,FIT=.85,lang="ja";
+var POSES=["standing","both-up","both-legs-up","one-up","crouching","head-only"];
 var T={
-ja:{busy:"変換中…",go:"変換",big:"大きすぎます（{n} MB / 1 MB まで）。",typ:"PNG を選んでください。",rd:"読み込めませんでした。",net:"通信に失敗しました。",jsn:"応答を解釈できません。",drw:"描画できません。",mt:"{w}×{h} → {dw}×{dh}（×{s}）",dt:"自動判定: {m}"},
-en:{busy:"Converting…",go:"Convert",big:"Too large ({n} MB / 1 MB max).",typ:"Pick a PNG.",rd:"Read failed.",net:"Request failed.",jsn:"Bad response.",drw:"Draw failed.",mt:"{w}×{h} → {dw}×{dh} (×{s})",dt:"Detected: {m}"}};
+ja:{busy:"変換中…",go:"変換",big:"大きすぎます（{n} MB / 1 MB まで）。",typ:"PNG を選んでください。",rd:"読み込めませんでした。",net:"通信に失敗しました。",jsn:"応答を解釈できません。",drw:"描画できません。",mt:"{w}×{h} → {dw}×{dh}（×{s}）",dt:"自動判定: {m}",pose:"ポーズ"},
+en:{busy:"Converting…",go:"Convert",big:"Too large ({n} MB / 1 MB max).",typ:"Pick a PNG.",rd:"Read failed.",net:"Request failed.",jsn:"Bad response.",drw:"Draw failed.",mt:"{w}×{h} → {dw}×{dh} (×{s})",dt:"Detected: {m}",pose:"Pose"}};
 var L=T.ja,f=null,res=null,seq=0,tm=0,i,n;
 var EN=document.querySelectorAll("[data-en]"),JP=[];
 function $(s){return document.getElementById(s);}
@@ -88,11 +130,22 @@ res=null;$("save").disabled=true;$("meta").textContent="";
 $("out").getContext("2d").clearRect(0,0,O,O);
 $("errText").textContent=m;$("err").hidden=false;
 }
+/* One place that turns the preview's loading state on and off, so the button
+   and the canvas veil can never disagree.
+   The thumbnail grid has its OWN indicator: it must not clear this one, because
+   grid requests finish at different times and would unmask a main request that
+   is still in flight. */
+function setBusy(on){
+$("convert").disabled=on;
+$("convert").textContent=on?L.busy:L.go;
+$("stage").classList.toggle("busy",on);
+}
 function applyLang(){
 for(n=0;n<EN.length;n++)EN[n].textContent=lang==="en"?EN[n].getAttribute("data-en"):JP[n];
 L=T[lang];document.documentElement.lang=lang;
 $("lang").textContent=lang==="en"?"JA":"EN";
 $("convert").textContent=$("convert").disabled?L.busy:L.go;
+$("poseLbl").textContent=L.pose;
 if(res)meta(res);
 }
 function draw(){
@@ -124,17 +177,43 @@ $("err").hidden=true;$("save").disabled=false;meta(res);
 im.onerror=function(){res=null;$("save").disabled=true;fail(L.drw);};
 im.src="data:image/png;base64,"+v.character.base64;
 }
-function busy(on){var b=$("convert");b.disabled=on;b.textContent=on?L.busy:L.go;}
-function convert(){
-if(!f)return;
-var gen=++seq,ac=null,to=0,fd=new FormData(),blob=f,name=f.name||"skin.png";
-busy(true);
-/* Re-wrap so the `skin` part carries an explicit image/png type: without it
-   the API answers 400, mirroring upstream. */
+function busy(on){setBusy(on);}
+/* Build one button per pose. Each holds a small canvas that its own request
+   paints, so the visitor sees all six without switching the select. */
+function buildPoseGrid(){
+var host=$("poses");
+if(!host)return;
+host.innerHTML="";
+for(var k=0;k<POSES.length;k++){
+var b=document.createElement("button");
+b.type="button";b.className="pose";b.setAttribute("aria-pressed","false");
+b.setAttribute("data-pose",POSES[k]);
+b.setAttribute("aria-label",POSES[k]);
+var pv=document.createElement("span");pv.className="pv";
+var cv=document.createElement("canvas");cv.width=1;cv.height=1;pv.appendChild(cv);
+var nm=document.createElement("span");nm.className="nm";nm.textContent=POSES[k];
+b.appendChild(pv);b.appendChild(nm);
+host.appendChild(b);
+}
+syncPoseButtons();
+}
+/* aria-pressed is the selected-state signal for assistive tech; keep it in step
+   with the hidden select that actually drives the request. */
+function syncPoseButtons(){
+var cur=$("pose").value,btns=document.querySelectorAll(".pose");
+for(var k=0;k<btns.length;k++){
+btns[k].setAttribute("aria-pressed",btns[k].getAttribute("data-pose")===cur?"true":"false");
+}
+}
+/* One conversion, parameterised so the grid can reuse it. cb receives
+   {img, w, h, model} or null on failure. */
+function request(pose, cb){
+if(!f){cb(null);return;}
+var fd=new FormData(),blob=f,name=f.name||"skin.png",ac=null,to=0;
 try{blob=new File([f],name,{type:"image/png"});}catch(e){}
 fd.append("skin",blob,name);
 fd.append("options",JSON.stringify({
-model:$("model").value,view:$("view").value,pose:$("pose").value,
+model:$("model").value,view:$("view").value,pose:pose,
 hatLayer:$("hatLayer").value,outline:+$("outline").value,shading:+$("shading").value,
 background:{mode:$("bg").value,color:$("bgColor").value}}));
 var init={method:"POST",body:fd,headers:{Accept:"application/json"}};
@@ -144,19 +223,72 @@ to=setTimeout(function(){ac.abort();},30000);
 }
 fetch("/api/convert",init).then(function(r){
 return r.text().then(function(txt){
-var j=null;
-try{j=JSON.parse(txt);}catch(e){}
-if(gen!==seq)return;
-if(!j)fail(L.jsn+" (HTTP "+r.status+")");
-else if(j.ok!==true)fail(j.error||"HTTP "+r.status);
-else if(!j.value||!j.value.character||!j.value.character.base64)fail(L.jsn);
-else show(j.value);
+var j=null;try{j=JSON.parse(txt);}catch(e){}
+if(!j){cb({err:L.jsn+" (HTTP "+r.status+")"});return;}
+if(j.ok!==true){cb({err:j.error||"HTTP "+r.status});return;}
+if(!j.value||!j.value.character||!j.value.character.base64){cb({err:L.jsn});return;}
+cb({value:j.value});
 });
-}).catch(function(){
-if(gen===seq)fail(L.net);
-}).then(function(){
-if(to)clearTimeout(to);
-if(gen===seq)busy(false);
+}).catch(function(){cb({err:L.net});})
+.then(function(){if(to)clearTimeout(to);});
+}
+/* Paint every thumbnail. Failures blank that cell instead of leaving a stale
+   picture that looks current.
+   At most two requests are in flight at once: six simultaneous uploads make the
+   server decode six copies of the same skin and can trip the browser's
+   per-host connection limit, which surfaces as ERR_SOCKET_NOT_CONNECTED. */
+var LIMIT=2;
+function fillPoseGrid(){
+var btns=document.querySelectorAll(".pose");
+var queue=[];
+function pump(){
+if(!queue.length)return;
+var job=queue.shift();
+job(function(){pump();});
+}
+for(var k=0;k<btns.length;k++){
+(function(btn){
+var pose=btn.getAttribute("data-pose");
+queue.push(function(done){
+var cv=btn.querySelector("canvas"),g=cv.getContext("2d");
+/* Each cell owns its spinner, so one finishing never hides another in flight. */
+btn.classList.add("busy");
+g.clearRect(0,0,cv.width,cv.height);
+request(pose,function(r){
+btn.classList.remove("busy");
+if(!r||r.err||!r.value){
+cv.width=1;cv.height=1;cv.getContext("2d").clearRect(0,0,1,1);
+btn.setAttribute("aria-label",pose+" (failed)");
+done();return;
+}
+var im=new Image();
+im.onload=function(){
+cv.width=im.naturalWidth;cv.height=im.naturalHeight;
+var g2=cv.getContext("2d");
+g2.imageSmoothingEnabled=false;g2.clearRect(0,0,cv.width,cv.height);
+g2.drawImage(im,0,0);
+btn.setAttribute("aria-label",pose+" "+im.naturalWidth+"×"+im.naturalHeight);
+done();
+};
+im.onerror=function(){btn.setAttribute("aria-label",pose+" (failed)");done();};
+im.src="data:image/png;base64,"+r.value.character.base64;
+});
+});
+})(btns[k]);
+}
+for(var s=0;s<LIMIT;s++)pump();
+}
+function convert(){
+if(!f)return;
+var gen=++seq;
+busy(true);
+fillPoseGrid();
+request($("pose").value,function(r){
+if(gen!==seq)return;
+if(r&&r.err)fail(r.err);
+else if(r&&r.value)show(r.value);
+else fail(L.jsn);
+busy(false);
 });
 }
 /* IHDR from the first 32 bytes: proof it is a PNG, plus its size. */
@@ -209,6 +341,17 @@ for(i=0;i<EN.length;i++)JP[i]=EN[i].textContent;
 try{var v=localStorage.getItem("sss.lang");if(v==="en"||v==="ja")lang=v;}catch(e){}
 document.addEventListener("click",function(e){
 var t=e.target;
+/* A pose thumbnail selects that pose and re-converts just the main preview. */
+var pb=t.closest?t.closest(".pose"):null;
+if(pb){
+var want=pb.getAttribute("data-pose");
+if(want&&want!==$("pose").value){
+$("pose").value=want;
+syncPoseButtons();
+clearTimeout(tm);convert();
+}
+return;
+}
 if(t.id==="lang"){
 lang=lang==="en"?"ja":"en";
 try{localStorage.setItem("sss.lang",lang);}catch(x){}
@@ -222,7 +365,7 @@ $("ctl").addEventListener("change",function(e){
 var t=e.target;
 if(t.id==="bg")$("bgColor").disabled=t.value==="transparent";
 if(t.id==="bg"||t.id==="bgColor"){if(res)meta(res);}
-else if(t.tagName==="SELECT")soon();
+else if(t.tagName==="SELECT"){syncPoseButtons();soon();}
 });
 $("ctl").addEventListener("input",function(e){
 var t=e.target;
@@ -245,6 +388,7 @@ if(dt&&dt.files&&dt.files[0])take(dt.files[0]);
 window.addEventListener("dragover",function(e){e.preventDefault();});
 window.addEventListener("drop",function(e){e.preventDefault();});
 $("bgColor").disabled=$("bg").value==="transparent";
+buildPoseGrid();
 applyLang();
 })();
 })();
