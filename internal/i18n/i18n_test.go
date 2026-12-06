@@ -117,7 +117,7 @@ func TestLookupFallsBackToDefault(t *testing.T) {
 // it names and leaves the rest alone.
 func TestOverrideMerges(t *testing.T) {
 	dir := t.TempDir()
-	override := map[string]string{"btn.convert": "Go!"}
+	override := map[string]string{"btn.retry": "Go!"}
 	raw, _ := json.Marshal(override)
 	if err := os.WriteFile(filepath.Join(dir, "en.json"), raw, 0o600); err != nil {
 		t.Fatal(err)
@@ -127,16 +127,16 @@ func TestOverrideMerges(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if got := set[LangEN]["btn.convert"]; got != "Go!" {
-		t.Errorf("override not applied: btn.convert = %q", got)
+	if got := set[LangEN]["btn.retry"]; got != "Go!" {
+		t.Errorf("override not applied: btn.retry = %q", got)
 	}
 	// A key the override did not mention must keep its shipped value.
 	if got := set[LangEN]["btn.save"]; got != "Save PNG" {
 		t.Errorf("untouched key changed: btn.save = %q", got)
 	}
 	// Other languages must be unaffected by an en.json override.
-	if got := set[LangJA]["btn.convert"]; got != "変換" {
-		t.Errorf("other language changed: ja btn.convert = %q", got)
+	if got := set[LangJA]["btn.retry"]; got != "再試行" {
+		t.Errorf("other language changed: ja btn.retry = %q", got)
 	}
 }
 
@@ -144,7 +144,7 @@ func TestOverrideMerges(t *testing.T) {
 // ignoring it would leave the operator staring at a UI that never changed.
 func TestOverrideRejectsUnknownKey(t *testing.T) {
 	dir := t.TempDir()
-	raw, _ := json.Marshal(map[string]string{"btn.convert": "Go!", "btn.typoo": "x"})
+	raw, _ := json.Marshal(map[string]string{"btn.retry": "Go!", "btn.typoo": "x"})
 	if err := os.WriteFile(filepath.Join(dir, "en.json"), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}

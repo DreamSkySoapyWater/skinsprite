@@ -208,7 +208,7 @@ body.i18n-pending{visibility:hidden}
 <label class="f"><b data-i18n="opt.outline">輪郭線</b><select id="outline"><option>0</option><option>1</option><option>2</option></select></label>
 </div>
 <label class="f"><b data-i18n="opt.shading">陰影 (AO)</b><span class="row"><input type="range" id="shading" min="0" max="100" value="0" aria-describedby="shOut"><output id="shOut">0</output></span></label>
-<button type="button" class="primary" id="convert" data-i18n="btn.convert">変換</button>
+<button type="button" class="primary" id="convert" data-i18n="btn.retry" hidden>再試行</button>
 </section>
 </main>
 <script>
@@ -232,6 +232,15 @@ function fail(m){
 res=null;$("save").disabled=true;$("meta").textContent="";
 $("out").getContext("2d").clearRect(0,0,O,O);
 $("errText").textContent=m;$("err").hidden=false;
+/* Every option change converts automatically, so a convert button would be
+   dead weight - except here. After a failure the visitor has no way to retry
+   without touching a control, so the button appears only in this state. */
+showRetry(true);
+}
+/* The retry button is the old Convert button: shown on failure, hidden once a
+   conversion succeeds. */
+function showRetry(on){
+$("convert").hidden=!on;
 }
 /* One place that turns the preview's loading state on and off, so the button
    and the canvas veil can never disagree.
@@ -240,7 +249,7 @@ $("errText").textContent=m;$("err").hidden=false;
    is still in flight. */
 function setBusy(on){
 $("convert").disabled=on;
-$("convert").textContent=on?t("btn.busy"):t("btn.convert");
+$("convert").textContent=on?t("btn.busy"):t("btn.retry");
 $("stage").classList.toggle("busy",on);
 }
 /* Replace every data-i18n node, the title, and the language switcher. */
@@ -257,7 +266,7 @@ var v=t(k);
 if(v!==k)nodes[n].textContent=v;
 }
 document.documentElement.lang=lang;
-$("convert").textContent=$("convert").disabled?t("btn.busy"):t("btn.convert");
+$("convert").textContent=$("convert").disabled?t("btn.busy"):t("btn.retry");
 $("poseLbl").textContent=t("sec.pose");
 buildLangbar();
 if(res)meta(res);
@@ -351,7 +360,7 @@ function show(v){
 var im=new Image();
 im.onload=function(){
 res={img:im,w:im.naturalWidth,h:im.naturalHeight,model:(v.skin&&v.skin.detectedModel)||""};
-$("err").hidden=true;$("save").disabled=false;meta(res);
+$("err").hidden=true;$("save").disabled=false;showRetry(false);meta(res);
 };
 im.onerror=function(){res=null;$("save").disabled=true;fail(t("err.drawFailed"));};
 im.src="data:image/png;base64,"+v.character.base64;

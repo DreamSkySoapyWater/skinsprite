@@ -1,5 +1,5 @@
 {
-  "btn.convert": "変換",
+  "btn.retry": "再試行",
   "btn.save": "PNG を保存",
   "drop.pick": "PNG を選ぶ／ここにドロップ（1 MB まで）",
   "err.badResponse": "応答を解釈できません。",

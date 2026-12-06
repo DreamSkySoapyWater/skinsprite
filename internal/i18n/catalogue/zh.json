@@ -1,5 +1,5 @@
 {
-  "btn.convert": "转换",
+  "btn.retry": "重试",
   "btn.save": "保存 PNG",
   "drop.pick": "选择 PNG 或拖放到此处（最大 1 MB）",
   "err.badResponse": "无法解析响应。",

@@ -106,7 +106,7 @@ Fix it and restart.
 | `opt.bgTransparent` | transparent |
 | `opt.bgCircle` | circle |
 | `opt.bgSolid` | solid |
-| `btn.convert` | Convert |
+| `btn.retry` | Retry (shown only after a failed conversion) |
 | `btn.busy` | Converting… |
 | `btn.save` | Save PNG |
 | `hint.background` | Background is composited in your browser. |
