@@ -22,7 +22,33 @@ h2{font-size:11px;color:var(--m);font-weight:650;margin:0 0 10px}
 .f{display:block;margin:0 0 10px}.f>b{display:block;color:var(--m);margin-bottom:4px}
 select,input[type=color],button{font:inherit;color:inherit;background:var(--c);border:1px solid var(--l)}
 select,input[type=color]{width:100%;border-radius:7px;padding:6px 8px}
-input[type=color]{height:34px;padding:2px}input[type=range]{width:100%;margin:0;accent-color:var(--a)}
+input[type=color]{height:34px;padding:2px}
+/* The slider is styled explicitly rather than left to accent-color: the native
+   track keeps the OS default height and grey, which reads as a foreign control
+   next to the rounded selects. A thin track plus a round thumb in the accent
+   colour matches the rest of the panel. */
+input[type=range]{
+width:100%;margin:0;height:34px;background:transparent;cursor:pointer;
+-webkit-appearance:none;appearance:none;
+}
+input[type=range]:focus-visible{outline:2px solid var(--a);outline-offset:2px;border-radius:6px}
+input[type=range]::-webkit-slider-runnable-track{
+height:6px;border-radius:99px;background:var(--l);
+}
+input[type=range]::-moz-range-track{
+height:6px;border-radius:99px;background:var(--l);
+}
+input[type=range]::-webkit-slider-thumb{
+-webkit-appearance:none;appearance:none;width:16px;height:16px;border-radius:50%;
+background:var(--a);border:0;margin-top:-5px;   /* centre a 16px thumb on a 6px track */
+box-shadow:0 1px 3px rgba(0,0,0,.25);
+}
+input[type=range]::-moz-range-thumb{
+width:16px;height:16px;border-radius:50%;background:var(--a);border:0;
+box-shadow:0 1px 3px rgba(0,0,0,.25);
+}
+input[type=range]:active::-webkit-slider-thumb{transform:scale(1.12)}
+input[type=range]:active::-moz-range-thumb{transform:scale(1.12)}
 .row{display:flex;align-items:center;gap:8px}.row output{min-width:2.6em;text-align:right;color:var(--m)}
 button{border-radius:8px;padding:8px 12px;cursor:pointer}
 button:hover:not(:disabled){border-color:var(--a)}button:disabled{opacity:.45;cursor:default}
@@ -41,7 +67,10 @@ button:hover:not(:disabled){border-color:var(--a)}button:disabled{opacity:.45;cu
 /* A visible focus ring everywhere: the default outline is invisible against the
    panel border in dark mode, which makes keyboard use guesswork. */
 :focus-visible{outline:2px solid var(--a);outline-offset:2px;border-radius:6px}
-input[type=color]:disabled{opacity:.4;cursor:not-allowed}   /* was invisible when off */
+/* A disabled native colour input keeps drawing its swatch at full strength in
+   some browsers, so opacity alone reads as "a grey bar" rather than "unavailable".
+   Dim the swatch and mark the control as inert. */
+input[type=color]:disabled{opacity:.45;cursor:not-allowed;filter:grayscale(1)}
 .sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 
 /* Pose grid: six thumbnails at once instead of a select the visitor has to
