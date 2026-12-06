@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -64,6 +66,65 @@ func TestCatalogueValuesAreNonEmpty(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestEveryKeyIsUsedByThePage is the guard for the class of bug that shipped
+// once: renaming a key in the catalogue while a data-i18n attribute or a JS
+// t("...") call still asked for the old name. The page then rendered the literal
+// key text ("btn.busy") instead of a label, and nothing failed.
+//
+// A catalogue key with no consumer is dead weight; a consumer with no key is a
+// visible defect. This checks both directions against the shipped index.html.
+func TestEveryKeyIsUsedByThePage(t *testing.T) {
+	set, err := build("")
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	page, err := os.ReadFile(filepath.Join("..", "..", "web", "index.html"))
+	if err != nil {
+		t.Fatalf("read index.html: %v", err)
+	}
+	html := string(page)
+
+	used := everyReferencedKey(html)
+	if len(used) == 0 {
+		t.Fatal("found no keys in index.html; the extraction is broken")
+	}
+
+	cat := set[DefaultLang]
+	for k := range used {
+		if _, ok := cat[k]; !ok {
+			t.Errorf("index.html uses key %q which the catalogue does not define", k)
+		}
+	}
+	// The other direction: a front-end key nothing references is either a
+	// leftover or a missing feature. srv.* keys are excluded - they are resolved
+	// by the HTTP layer, never by the page. Logged rather than failed so a key
+	// staged for a follow-up change does not block CI.
+	for k := range cat {
+		if used[k] || strings.HasPrefix(k, "srv.") {
+			continue
+		}
+		t.Logf("catalogue key %q is not referenced by index.html", k)
+	}
+}
+
+// everyReferencedKey collects data-i18n="..." attributes and t("...") calls.
+//
+// The t() pattern requires a dotted key: matching every two-argument call would
+// also catch getAttribute("canvas") and querySelector("#cPop"), which are not
+// catalogue lookups. Every real key in this project has a dot in it.
+func everyReferencedKey(html string) map[string]bool {
+	out := map[string]bool{}
+	for _, re := range []*regexp.Regexp{
+		regexp.MustCompile(`data-i18n="([^"]+)"`),
+		regexp.MustCompile(`\bt\("([A-Za-z][A-Za-z0-9]*\.[A-Za-z0-9.]+)"\)`),
+	} {
+		for _, m := range re.FindAllStringSubmatch(html, -1) {
+			out[m[1]] = true
+		}
+	}
+	return out
 }
 
 // TestMatch pins the Accept-Language behaviour, including the Chinese split,

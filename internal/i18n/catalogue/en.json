@@ -1,4 +1,5 @@
 {
+  "btn.busy": "Converting…",
   "btn.retry": "Retry",
   "btn.save": "Save PNG",
   "drop.pick": "Pick a PNG or drop it here (1 MB max)",

@@ -33,7 +33,6 @@ select{width:100%;border-radius:7px;padding:6px 8px}
 display:flex;align-items:center;gap:8px;width:100%;height:34px;padding:2px 8px 2px 2px;
 border:1px solid var(--l);border-radius:7px;background:var(--c);cursor:pointer;text-align:left;
 }
-.ctrigger:hover:not(:disabled){border-color:var(--a)}
 .ctrigger:disabled{opacity:.45;cursor:not-allowed}
 .cswatch{width:26px;height:26px;border-radius:5px;border:1px solid var(--l);flex:none}
 .cval{font-variant-numeric:tabular-nums;font-size:12px;color:var(--m);text-transform:uppercase}
@@ -49,7 +48,6 @@ box-shadow:0 8px 24px rgba(0,0,0,.28);
 width:100%;aspect-ratio:1;border-radius:6px;border:1px solid rgba(128,128,128,.35);
 padding:0;cursor:pointer;
 }
-.cgrid button:hover{border-color:var(--a)}
 .cgrid button[aria-pressed=true]{outline:2px solid var(--a);outline-offset:1px}
 .crow{display:flex;align-items:center;gap:8px}
 .crow input[type=text]{
@@ -89,17 +87,23 @@ input[type=range]:active::-webkit-slider-thumb{transform:scale(1.12)}
 input[type=range]:active::-moz-range-thumb{transform:scale(1.12)}
 .row{display:flex;align-items:center;gap:8px}.row output{min-width:2.6em;text-align:right;color:var(--m)}
 button{border-radius:8px;padding:8px 12px;cursor:pointer}
-button:hover:not(:disabled){border-color:var(--a)}button:disabled{opacity:.45;cursor:default}
+button:disabled{opacity:.45;cursor:default}
 .primary{width:100%;margin-top:4px;background:var(--a);border-color:var(--a);color:#fff;font-weight:650}
 .lang{margin-left:auto;padding:4px 11px;font-size:12px}
 .drop{display:block;border:1.5px dashed var(--l);border-radius:10px;padding:14px 12px;text-align:center;color:var(--m);cursor:pointer;margin:0 0 10px}
-.drop:hover,.drop.over,.drop:focus-within{border-color:var(--a);color:var(--a)}
+.drop.over,.drop:focus-within{border-color:var(--a);color:var(--a)}
 .vh{position:absolute;width:1px;height:1px;opacity:0;clip:rect(0 0 0 0)}
-.hint,#meta{font-size:12px;color:var(--m);margin:0 0 10px}#meta{word-break:break-all}
+.hint,#meta{font-size:12px;color:var(--m);margin:0 0 10px}#meta{word-break:break-all;font-variant-numeric:tabular-nums}
 #thumb{max-width:132px;margin:0 0 10px;image-rendering:pixelated}
 #out{display:block;width:100%;height:auto;max-width:360px;margin:0 auto;image-rendering:pixelated;background:#fff repeating-conic-gradient(#ccc 0 25%,#fff 0 50%) 0 0/16px 16px}
 #save{width:100%;margin-top:10px}
 .err{margin:10px 0 0;padding:8px 10px;border-radius:8px;background:var(--eb);color:var(--e);border:1px solid currentColor;word-break:break-word}
+/* Reserve the error row so showing it never shifts the panels below. min-height
+   is the collapsed height of the two-line message at 12px. */
+.errow{height:104px;display:flex;flex-direction:column;justify-content:flex-start}
+.errow .hint{margin:0}
+.errow .err{margin-top:8px}
+.errow .err span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .err b{display:block;font-size:11px;letter-spacing:.06em;opacity:.8}
 
 /* A visible focus ring everywhere: the default outline is invisible against the
@@ -112,16 +116,16 @@ button:hover:not(:disabled){border-color:var(--a)}button:disabled{opacity:.45;cu
    cycle through one at a time. */
 .poses{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 10px}
 .pose{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 4px;border:1.5px solid var(--l);border-radius:9px;background:var(--c);cursor:pointer;color:var(--m);font-size:10px;line-height:1.2}
-.pose:hover{border-color:var(--a)}
 .pose[aria-pressed=true]{border-color:var(--a);color:var(--a);box-shadow:inset 0 0 0 1px var(--a)}
 .pose img{width:100%;max-width:56px;height:auto;image-rendering:pixelated;display:block}
 .pose canvas{width:100%;max-width:56px;height:auto;image-rendering:pixelated;display:block}
-.pose.busy .pv{opacity:.35}
+.pose.busy .pv{opacity:.55;animation:breathe 1.6s ease-in-out infinite}
+@keyframes breathe{0%,100%{opacity:.55}50%{opacity:.32}}
 .pose .pv{aspect-ratio:1;display:flex;align-items:center;justify-content:center;width:100%}
 .pose .nm{font-size:9px;letter-spacing:.02em}
 .pose .sp{width:14px;height:14px;border:2px solid var(--l);border-top-color:var(--a);border-radius:50%;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
-@media(prefers-reduced-motion:reduce){.pose .sp{animation-duration:2.4s}}
+
 
 /* Loading state on the main preview: the canvas dims and a spinner overlays it,
    so a slow round trip never looks like "the button did nothing". */
@@ -129,7 +133,18 @@ button:hover:not(:disabled){border-color:var(--a)}button:disabled{opacity:.45;cu
 .stage .veil{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.06);border-radius:8px}
 .stage.busy .veil{display:flex}
 .stage .veil .sp{width:26px;height:26px;border:3px solid var(--l);border-top-color:var(--a);border-radius:50%;animation:spin .8s linear infinite}
-@media(prefers-reduced-motion:reduce){.stage .veil .sp{animation-duration:2.4s}}
+
+
+
+/* Every animation this page owns is switched off here. The busy states keep a
+   static dim so "working" is still visible without motion; the spinners stop
+   spinning rather than disappearing, so the layout does not shift. */
+@media (prefers-reduced-motion:reduce){
+.pose .sp,.stage .veil .sp{animation:none;opacity:.7}
+.pose.busy .pv{animation:none;opacity:.45}
+button,.ctrigger{transition:none}
+button:not(:disabled):active,.ctrigger:not(:disabled):active{transform:none;box-shadow:none}
+}
 
 /* Gate the page on the catalogue request so one language never flashes into
    another. The boot script removes this class in a .then(), which runs even
@@ -145,6 +160,25 @@ body.i18n-pending{visibility:hidden}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
 @media(max-width:520px){.grid2{grid-template-columns:1fr}}
 .panel h2{margin-bottom:10px}
+
+/* Hover styles are gated on a real pointer: on a touch screen a :hover rule
+   latches after a tap and the control stays lit until something else is tapped.
+   .over and :focus-within are separate and intentionally ungated - dragging and
+   keyboard focus are not hover. */
+@media (hover:hover) and (pointer:fine){
+button:hover:not(:disabled){border-color:var(--a)}
+.ctrigger:hover:not(:disabled){border-color:var(--a)}
+.cgrid button:hover{border-color:var(--a)}
+.pose:hover{border-color:var(--a)}
+.drop:hover{border-color:var(--a);color:var(--a)}
+}
+/* Press depth: instant on contact, eased on release. The asymmetry is what
+   makes a click feel like contact rather than a CSS transition. */
+button:not(:disabled):active,.ctrigger:not(:disabled):active{
+transform:translateY(1px);box-shadow:inset 0 1px 2px rgba(0,0,0,.25);
+transition-duration:0s;
+}
+button,.ctrigger{transition:transform .12s ease,box-shadow .12s ease,border-color .12s ease}
 </style>
 </head>
 <body class="i18n-pending">
@@ -169,7 +203,7 @@ body.i18n-pending{visibility:hidden}
 </div>
 <p id="meta" aria-live="polite"></p>
 <button type="button" id="save" data-i18n="btn.save" disabled>PNG を保存</button>
-<p class="hint" data-i18n="hint.background">背景はブラウザ側で合成します。</p><p class="err" id="err" role="alert" hidden><b data-i18n="err.serverTitle">サーバーからのエラー</b><span id="errText"></span></p>
+<div class="errow"><p class="hint" data-i18n="hint.background">背景はブラウザ側で合成します。</p><p class="err" id="err" role="alert" hidden><b data-i18n="err.serverTitle">サーバーからのエラー</b><span id="errText"></span></p></div>
 <noscript><p class="err">JavaScript が必要です / required.</p></noscript>
 </section>
 <section class="panel" id="secPose">
@@ -231,7 +265,7 @@ function fail(m){
    button pretends to show the result of the change that failed. */
 res=null;$("save").disabled=true;$("meta").textContent="";
 $("out").getContext("2d").clearRect(0,0,O,O);
-$("errText").textContent=m;$("err").hidden=false;
+$("errText").textContent=m;$("errText").title=m;$("err").hidden=false;
 /* Every option change converts automatically, so a convert button would be
    dead weight - except here. After a failure the visitor has no way to retry
    without touching a control, so the button appears only in this state. */

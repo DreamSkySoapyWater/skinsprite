@@ -1,4 +1,5 @@
 {
+  "btn.busy": "转换中…",
   "btn.retry": "重试",
   "btn.save": "保存 PNG",
   "drop.pick": "选择 PNG 或拖放到此处（最大 1 MB）",
