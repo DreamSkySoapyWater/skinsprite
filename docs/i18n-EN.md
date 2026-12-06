@@ -96,6 +96,16 @@ Fix it and restart.
 | `opt.bgColor` | Background colour |
 | `opt.outline` | Outline |
 | `opt.shading` | Shading (AO) |
+| `opt.modelWide` | wide |
+| `opt.modelSlim` | slim |
+| `opt.viewRight` | right |
+| `opt.viewLeft` | left |
+| `opt.hatOuter` | outer |
+| `opt.hatFlat` | flat |
+| `opt.hatOff` | off |
+| `opt.bgTransparent` | transparent |
+| `opt.bgCircle` | circle |
+| `opt.bgSolid` | solid |
 | `btn.convert` | Convert |
 | `btn.busy` | Converting… |
 | `btn.save` | Save PNG |

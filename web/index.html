@@ -13,7 +13,7 @@ body{margin:0;padding:18px;background:var(--b);color:var(--f);font:14px/1.5 syst
 header{max-width:640px;margin:0 auto 14px}
 header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
 h1{font-size:15px;font-weight:650;margin:0}h1 small{display:block;font-size:12px;color:var(--m)}
-main{display:flex;flex-direction:column;gap:14px;max-width:640px}
+main{display:flex;flex-direction:column;gap:14px;max-width:640px;margin:0 auto}
 /* The order is the reading order: pick a skin, see the result, then adjust the
    pose and the settings. A two-column layout put the preview beside controls
    the visitor had not reached yet. */
@@ -185,10 +185,13 @@ body.i18n-pending{visibility:hidden}
 <h2 data-i18n="sec.options">設定</h2>
 <!-- Values are the wire enums verbatim; the API accepts only these spellings. -->
 <div class="grid2">
-<label class="f"><b data-i18n="opt.model">モデル</b><select id="model"><option value="auto" data-i18n="opt.modelAuto">auto（自動判定）</option><option>wide</option><option>slim</option></select></label>
-<label class="f"><b data-i18n="opt.view">向き</b><select id="view"><option>right</option><option>left</option></select></label>
-<label class="f"><b data-i18n="opt.hatLayer">帽子レイヤー</b><select id="hatLayer"><option>outer</option><option>flat</option><option>off</option></select></label>
-<label class="f"><b data-i18n="opt.background">背景</b><select id="bg"><option>transparent</option><option>circle</option><option>solid</option></select></label>
+<!-- The value stays the wire enum the API accepts; only the visible label is
+     translated. Keeping the two separate is what lets the catalogue describe
+     "front-facing" in Chinese while the request still says "right". -->
+<label class="f"><b data-i18n="opt.model">モデル</b><select id="model"><option value="auto" data-i18n="opt.modelAuto">auto（自動判定）</option><option value="wide" data-i18n="opt.modelWide">wide</option><option value="slim" data-i18n="opt.modelSlim">slim</option></select></label>
+<label class="f"><b data-i18n="opt.view">向き</b><select id="view"><option value="right" data-i18n="opt.viewRight">right</option><option value="left" data-i18n="opt.viewLeft">left</option></select></label>
+<label class="f"><b data-i18n="opt.hatLayer">帽子レイヤー</b><select id="hatLayer"><option value="outer" data-i18n="opt.hatOuter">outer</option><option value="flat" data-i18n="opt.hatFlat">flat</option><option value="off" data-i18n="opt.hatOff">off</option></select></label>
+<label class="f"><b data-i18n="opt.background">背景</b><select id="bg"><option value="transparent" data-i18n="opt.bgTransparent">transparent</option><option value="circle" data-i18n="opt.bgCircle">circle</option><option value="solid" data-i18n="opt.bgSolid">solid</option></select></label>
 <label class="f"><b data-i18n="opt.bgColor">背景色</b><span class="cwrap">
 <input type="color" id="bgColor" value="#ffffff" class="vh" tabindex="-1" aria-hidden="true">
 <button type="button" class="ctrigger" id="cTrigger" aria-haspopup="dialog" aria-expanded="false">
