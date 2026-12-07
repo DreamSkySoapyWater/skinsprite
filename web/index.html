@@ -276,7 +276,7 @@ button,.ctrigger{transition:transform .12s ease,box-shadow .12s ease,border-colo
    fill and the scaled preview are composited here. */
 var SIG=[137,80,78,71,13,10,26,10],MAX=1<<20,O=800,FIT=.85;
 var POSES=["standing","both-up","both-legs-up","one-up","crouching","head-only"];
-var brand={},L={},f=null,res=null,seq=0,tm=0,sw=0,i,n,lang="ja",LANGS=["zh","zh-TW","en","ja"];
+var brand={},L={},f=null,res=null,seq=0,tm=0,sw=0,painted=0,i,n,lang="ja",LANGS=["zh","zh-TW","en","ja"];
 var LANGNAME={"zh":"中文","zh-TW":"繁體","en":"EN","ja":"日本語"};
 function $(s){return document.getElementById(s);}
 function t(key){return L[key]||key;}
@@ -284,7 +284,12 @@ function fmt(s,o){return s.replace(/\{(\w+)\}/g,function(_,k){return o[k]==null?
 function fail(m){
 /* Degrade honestly: drop the stale sprite, so neither the canvas nor the save
    button pretends to show the result of the change that failed. */
-sw=0;land(0);
+/* Bumping seq is what makes the failure final. show() only accepts a decode
+   whose g still equals seq, so a frame that was already in flight when this
+   error arrived must not be allowed to paint over it. take() rejects a bad file
+   synchronously, so without this a valid conversion started a moment earlier
+   lands on the next task and quietly replaces the error the visitor is reading. */
+seq++;sw=0;land(0);painted=0;
 res=null;$("save").disabled=true;$("meta").textContent="";
 $("out").getContext("2d").clearRect(0,0,O,O);
 $("errText").textContent=m;$("errText").title=m;$("err").hidden=false;
@@ -576,8 +581,11 @@ fr.onload=function(){
 var d=sniff(fr.result);
 if(!d){fail(t("err.notPng"));return;}
 /* The one seam that gets the reveal: a new file replacing a frame that is
-   already painted. A first drop has nothing to reveal from. */
-sw=res?1:0;
+   already painted. A first drop has nothing to reveal from. `painted` is read
+   before this drop nulls res, and it also remembers whether the conversion now
+   in flight was itself a first drop - without that, two files dropped in quick
+   succession would each see the other's cleared res and neither would reveal. */
+sw=painted?1:0;painted=(res?1:0)||sw;
 f=x;res=null;$("save").disabled=true;$("meta").textContent="";
 var im=$("thumb"),u=URL.createObjectURL(x);
 im.onload=function(){URL.revokeObjectURL(u);};
