@@ -487,7 +487,11 @@ fd.append("options",JSON.stringify({
 model:$("model").value,view:$("view").value,pose:pose,
 hatLayer:$("hatLayer").value,outline:+$("outline").value,shading:+$("shading").value,
 background:{mode:$("bg").value,color:$("bgColor").value}}));
-var init={method:"POST",body:fd,headers:{Accept:"application/json"}};
+/* Accept-Language is the language the visitor chose, not the browser's. The
+   server resolves its error text with it, so leaving it to the browser made a
+   visitor on a Chinese browser who picked Japanese read Chinese errors under a
+   Japanese interface. */
+var init={method:"POST",body:fd,headers:{Accept:"application/json","Accept-Language":lang}};
 if(window.AbortController){
 ac=new window.AbortController();init.signal=ac.signal;
 to=setTimeout(function(){ac.abort();},30000);
