@@ -63,3 +63,6 @@ id_ed25519*
 # so ignore every underscore-prefixed path at the repo root, not a fixed name list.
 /_*/
 /tmp/
+
+# Local editor/preview config (machine-specific paths)
+.claude/

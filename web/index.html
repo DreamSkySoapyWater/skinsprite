@@ -123,16 +123,36 @@ button:disabled{opacity:.45;cursor:default}
 @keyframes breathe{0%,100%{opacity:.55}50%{opacity:.32}}
 .pose .pv{aspect-ratio:1;display:flex;align-items:center;justify-content:center;width:100%}
 .pose .nm{font-size:9px;letter-spacing:.02em}
-.pose .sp{width:14px;height:14px;border:2px solid var(--l);border-top-color:var(--a);border-radius:50%;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 
 
 /* Loading state on the main preview: the canvas dims and a spinner overlays it,
    so a slow round trip never looks like "the button did nothing". */
-.stage{position:relative}
+.stage{position:relative;overflow:hidden}
 .stage .veil{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.06);border-radius:8px}
 .stage.busy .veil{display:flex}
 .stage .veil .sp{width:26px;height:26px;border:3px solid var(--l);border-top-color:var(--a);border-radius:50%;animation:spin .8s linear infinite}
+/* One reveal, when a newly dropped skin replaces a frame already on screen.
+   A pseudo-element over the canvas, never a change to the bitmap: the frame
+   underneath is already final, so an interrupted sweep cannot leave anything
+   half-painted. Sized to the canvas, not the stage, so it clears the gutters. */
+.stage::before{
+content:"";position:absolute;left:0;right:0;top:0;height:100%;max-width:360px;margin:0 auto;
+pointer-events:none;opacity:0;
+background:linear-gradient(180deg,transparent,var(--a) 50%,transparent) 0 0/100% 45% no-repeat;
+}
+.stage.land::before{animation:sweep .46s cubic-bezier(.3,0,.6,1) 1}
+/* The peak is held across a fifth of the run rather than touched at one instant.
+   A band that only reaches its strongest opacity for a single frame is not a
+   reveal: measured, a lone .2 peak lasted under 60 ms on a light checkerboard and
+   was effectively invisible. The plateau stays under .32 because beyond that the
+   accent measurably washes the sprite's own light tones on the white checker. */
+@keyframes sweep{
+0%{opacity:0;transform:translateY(-70%)}
+14%{opacity:.32}
+42%{opacity:.32}
+to{opacity:0;transform:translateY(170%)}
+}
 
 
 
@@ -140,8 +160,9 @@ button:disabled{opacity:.45;cursor:default}
    static dim so "working" is still visible without motion; the spinners stop
    spinning rather than disappearing, so the layout does not shift. */
 @media (prefers-reduced-motion:reduce){
-.pose .sp,.stage .veil .sp{animation:none;opacity:.7}
+.stage .veil .sp{animation:none;opacity:.7}
 .pose.busy .pv{animation:none;opacity:.45}
+.stage.land::before{animation:none}
 button,.ctrigger{transition:none}
 button:not(:disabled):active,.ctrigger:not(:disabled):active{transform:none;box-shadow:none}
 }
@@ -255,7 +276,7 @@ button,.ctrigger{transition:transform .12s ease,box-shadow .12s ease,border-colo
    fill and the scaled preview are composited here. */
 var SIG=[137,80,78,71,13,10,26,10],MAX=1<<20,O=800,FIT=.85;
 var POSES=["standing","both-up","both-legs-up","one-up","crouching","head-only"];
-var brand={},L={},f=null,res=null,seq=0,tm=0,i,n,lang="ja",LANGS=["zh","zh-TW","en","ja"];
+var brand={},L={},f=null,res=null,seq=0,tm=0,sw=0,i,n,lang="ja",LANGS=["zh","zh-TW","en","ja"];
 var LANGNAME={"zh":"中文","zh-TW":"繁體","en":"EN","ja":"日本語"};
 function $(s){return document.getElementById(s);}
 function t(key){return L[key]||key;}
@@ -263,6 +284,7 @@ function fmt(s,o){return s.replace(/\{(\w+)\}/g,function(_,k){return o[k]==null?
 function fail(m){
 /* Degrade honestly: drop the stale sprite, so neither the canvas nor the save
    button pretends to show the result of the change that failed. */
+sw=0;land(0);
 res=null;$("save").disabled=true;$("meta").textContent="";
 $("out").getContext("2d").clearRect(0,0,O,O);
 $("errText").textContent=m;$("errText").title=m;$("err").hidden=false;
@@ -285,6 +307,16 @@ function setBusy(on){
 $("convert").disabled=on;
 $("convert").textContent=on?t("btn.busy"):t("btn.retry");
 $("stage").classList.toggle("busy",on);
+}
+/* One class on the stage and nothing else: no timer, no canvas state. Removing
+   then re-adding it restarts the animation, and `void offsetWidth` is the reflow
+   that makes the restart take effect. */
+function land(on){
+var st=$("stage");
+st.classList.remove("land");
+if(!on)return;
+void st.offsetWidth;
+st.classList.add("land");
 }
 /* Replace every data-i18n node, the title, and the language switcher. */
 function applyCatalogue(){
@@ -390,13 +422,18 @@ var d=draw()||{s:1,dw:r.w,dh:r.h};
 var s=fmt(t("meta.size"),{w:r.w,h:r.h,dw:d.dw,dh:d.dh,s:d.s});
 $("meta").textContent=r.model?s+" · "+fmt(t("meta.detected"),{m:r.model}):s;
 }
-function show(v){
+function show(v,rev,g){
 var im=new Image();
 im.onload=function(){
+/* A decode that lands after a newer conversion started must not paint. */
+if(g!==seq)return;
 res={img:im,w:im.naturalWidth,h:im.naturalHeight,model:(v.skin&&v.skin.detectedModel)||""};
 $("err").hidden=true;$("save").disabled=false;showRetry(false);meta(res);
+/* Veil down only once the frame exists, and before the reveal starts, so the
+   sweep is not spent behind it. */
+busy(false);land(rev);
 };
-im.onerror=function(){res=null;$("save").disabled=true;fail(t("err.drawFailed"));};
+im.onerror=function(){if(g!==seq)return;res=null;$("save").disabled=true;fail(t("err.drawFailed"));busy(false);};
 im.src="data:image/png;base64,"+v.character.base64;
 }
 function busy(on){setBusy(on);}
@@ -502,13 +539,16 @@ for(var s=0;s<LIMIT;s++)pump();
 }
 function convert(){
 if(!f)return;
-var gen=++seq;
+/* take() raises the reveal flag only when a frame was already on screen; this
+   drops it on exactly one request, and this is its only reader. */
+var gen=++seq,rl=sw;sw=0;
 busy(true);
 fillPoseGrid();
 request($("pose").value,function(r){
 if(gen!==seq)return;
 if(r&&r.err)fail(r.err);
-else if(r&&r.value)show(r.value);
+/* show() paints on a later task, so the veil must stay up until it does. */
+else if(r&&r.value){show(r.value,rl,gen);return;}
 else fail(t("err.badResponse"));
 busy(false);
 });
@@ -535,6 +575,9 @@ fr.onerror=function(){fail(t("err.readFailed"));};
 fr.onload=function(){
 var d=sniff(fr.result);
 if(!d){fail(t("err.notPng"));return;}
+/* The one seam that gets the reveal: a new file replacing a frame that is
+   already painted. A first drop has nothing to reveal from. */
+sw=res?1:0;
 f=x;res=null;$("save").disabled=true;$("meta").textContent="";
 var im=$("thumb"),u=URL.createObjectURL(x);
 im.onload=function(){URL.revokeObjectURL(u);};
