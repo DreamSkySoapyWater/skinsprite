@@ -323,6 +323,13 @@ if(!on)return;
 void st.offsetWidth;
 st.classList.add("land");
 }
+/* Take the class back off when the run ends. Leaving it was harmless while the
+   animation is idle, but the one path that re-matches it is the OS switching
+   reduced-motion OFF at runtime: the rule that says `animation:none` stops
+   applying and the sweep would replay over a frame that did not change. */
+$("stage").addEventListener("animationend",function(e){
+if(e.animationName==="sweep")$("stage").classList.remove("land");
+});
 /* Replace every data-i18n node, the title, and the language switcher. */
 function applyCatalogue(){
 /* Title and subtitle default to the catalogue and are overridden by the brand
