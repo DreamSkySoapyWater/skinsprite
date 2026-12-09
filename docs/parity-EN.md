@@ -162,8 +162,10 @@ outline=0 shading=100), local service vs the reference, 22x32 = 704 pixels:
 | before | 488 (69.3%) | 159 | 30 | 0 | 27 |
 | after | **704 (100.0%)** | 0 | 0 | 0 | **0** |
 
-Three fixes, each driven by a per-pixel AO capture of the reference
-(.probe-dim2/ao.log, flat-white skin at shading=0 vs 100), not guessed:
+Three fixes, each driven by a per-pixel AO capture of the reference (flat-white
+skin at shading=0 vs 100), not guessed. The evidence is regenerable with
+`go run ./tools/probe ao` (24 rate-limited requests to the reference; the
+sprite pairs in _captures/ divide pixel by pixel into the per-pixel tiers):
 
 1. **First-row tier.** The row directly under the head (row 16 in standing) is
    darkened to the 0.780 band across its whole width, but it belongs to the torso

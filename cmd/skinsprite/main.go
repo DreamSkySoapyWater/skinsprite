@@ -2,8 +2,9 @@
 // API endpoint, one health probe, and the embedded browser UI.
 //
 // The whole service is a single static binary with no dependencies outside the
-// Go standard library (the project's measured-facts notes). There are
-// exactly two knobs, the listen address and the upload cap.
+// Go standard library (the project's measured-facts notes). There are three
+// knobs: the listen address (-addr), the upload cap (-max-upload) and the
+// translation/brand override directory (-i18n-dir).
 package main
 
 import (

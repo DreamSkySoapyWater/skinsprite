@@ -86,7 +86,7 @@ var (
 )
 
 // Subcommands, in the order `all` runs them.
-var subcommands = []string{"matrix", "faces", "view", "bomb"}
+var subcommands = []string{"matrix", "faces", "view", "bomb", "ao"}
 
 func main() {
 	if err := run(os.Args[1:], os.Stdout); err != nil {
@@ -995,16 +995,22 @@ func buildPlans(cfg config) (map[string][]*plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	all := make([]*plan, 0, len(matrix)+len(faces)+len(view)+len(bomb))
+	ao, err := buildAOPlans()
+	if err != nil {
+		return nil, err
+	}
+	all := make([]*plan, 0, len(matrix)+len(faces)+len(view)+len(bomb)+len(ao))
 	all = append(all, matrix...)
 	all = append(all, faces...)
 	all = append(all, view...)
 	all = append(all, bomb...)
+	all = append(all, ao...)
 	return map[string][]*plan{
 		"matrix": matrix,
 		"faces":  faces,
 		"view":   view,
 		"bomb":   bomb,
+		"ao":     ao,
 		"all":    all,
 	}, nil
 }
@@ -1192,6 +1198,77 @@ func buildViewPlans() ([]*plan, error) {
 		newPlan("v-headonly-right", "view", spec, headRight, "head-only", 0, true, note+" (head-only isolates the head from body occlusion)"),
 		newPlan("v-headonly-left", "view", spec, headLeft, "head-only", 0, true, note+" (head-only isolates the head from body occlusion)"),
 	}, nil
+}
+
+// buildAOPlans captures the ambient-occlusion tiers: one flat-white skin per
+// pose, each rendered by the oracle at shading=0 and shading=100. Dividing the
+// two sprites pixel by pixel yields the per-pixel multiplier the reference
+// applies at full shading; across all six poses only five distinct values
+// occur, and they ARE the tier constants internal/skin/render.go hardcodes.
+//
+// This subcommand exists because those constants used to cite a log file that
+// never shipped ("measured in ao.log"), so the numbers were unfalsifiable from
+// the repository. Rerunning this capture regenerates the evidence; ao_table in
+// the analysis below re-derives the per-face table from the manifest alone.
+func buildAOPlans() ([]*plan, error) {
+	spec, err := newSkinSpec("flat-white", whiteSkin(), true,
+		"every base and second-layer face flat white: every output pixel is the AO multiplier applied to a known 255 base")
+	if err != nil {
+		return nil, err
+	}
+	poses := []string{"standing", "both-up", "both-legs-up", "one-up", "crouching", "head-only"}
+	views := []string{"right", "left"}
+	var plans []*plan
+	for _, pose := range poses {
+		for _, view := range views {
+			for _, shading := range []int{0, 100} {
+				o := baseOptions()
+				o.Pose, o.View, o.Shading = pose, view, shading
+				id := fmt.Sprintf("ao-%s-%s-sh%d", pose, view, shading)
+				plans = append(plans, newPlan(id, "ao", spec, o, pose, 0, true,
+					"flat-white AO capture: divide this shading="+fmtInt(shading)+" sprite by its shading=0 twin to read the per-pixel tier"))
+			}
+		}
+	}
+	return plans, nil
+}
+
+// whiteSkin is solid white everywhere, including both layers. The oracle's
+// desaturation leaves pure white at 255 (grey survives unchanged at
+// shading=0), so every sprite pixel equals the tier directly.
+func whiteSkin() *skinImage {
+	s := newSkin(64, 64)
+	for pi := range skinParts {
+		p := &skinParts[pi]
+		for _, fn := range faceOrder {
+			s.fill(p.Base[fn], whiteNRGBA)
+			s.fill(p.Second[fn], whiteNRGBA)
+		}
+	}
+	return s
+}
+
+// fmtInt avoids importing strconv for one call site.
+func fmtInt(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	neg := n < 0
+	if neg {
+		n = -n
+	}
+	var buf [20]byte
+	i := len(buf)
+	for n > 0 {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+	}
+	if neg {
+		i--
+		buf[i] = '-'
+	}
+	return string(buf[i:])
 }
 
 var bombTable = []struct {

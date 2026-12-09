@@ -45,7 +45,8 @@
   the curve is `mult(s) = 1 - 0.0022*s` (measured s=0/25/50/75/100 → 1.00/0.95/0.89/0.84/0.78).
   Note: lLeg's 0.922 is measured to be the **far leg role** (it switches left/right with view), not bound to the "left leg" part.
 - **outline = 8-neighbour (Chebyshev) dilation**, drawing only the outer contour, not internal seams.
-  The colour measures **rgb(18,17,20)** (an older version of this document said 18,17,17; the blue channel differs by 3, and review reproduced 20). Each level adds +1px on all four sides.
+  The colour defaults to the measured **rgb(18,17,20)** (an older version of this document said 18,17,17; the blue channel differs by 3, and review reproduced 20)
+  and can be overridden with `options.outlineColor` (`"#rrggbb"`, either case); omitting it keeps that default. Each level adds +1px on all four sides.
 - `hatLayer` **controls only the head's second layer**; the torso/arm/leg second layers (jacket/sleeves/trousers) are **always drawn**.
   `outer` expands the canvas only when the head overlay has content (see the canvas rule above).
 - `auto` detection is not fully cracked: only **all-transparent → slim** is confirmed; the column heuristic was not reproduced, so it must be noted in the implementation.
@@ -208,7 +209,7 @@ and on noise/gradients it makes the **output 30% larger**, so v1 does not do it.
   0.922 is bound to the **far/near role, not to lLeg UV**. The side-tier 0.0022 is byte-exact at only 253/288 points; the rest are ±1 LSB.
 - **Canvas**: `24×33` appears **only when hatLayer=outer and the head overlay has pixels with alpha>0**; the default is 22×32.
 - **view=left**: **samples the other side**, it is not a mirror of the finished image (proven by the red/green asymmetry probe).
-- **outline colour**: `rgb(18,17,20)` (not 18,17,17).
+- **outline colour**: defaults to `rgb(18,17,20)` (not 18,17,17); overridable with `options.outlineColor` (`"#rrggbb"`).
 - **Enums**: pose = standing|both-up|both-legs-up|one-up|crouching|head-only;
   background = circle|solid|transparent (**`square` is invalid and returns 400**).
 - **Input envelope**: only 64×64 and 128×128 accepted; **64×32 is rejected upstream** → supporting it as a "superset extension" needs an explicit user decision.

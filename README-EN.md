@@ -39,18 +39,25 @@ curl -F 'skin=@skin.png;type=image/png' \
      http://localhost:8080/api/convert
 ```
 
-The `skin` part **must** carry an explicit `Content-Type: image/png`; without it the
-response is 400 (same as upstream).
+The `skin` part's declared `Content-Type` is **not checked** (`application/octet-stream`
+is accepted): the bytes decide — signature, IHDR, CRC and the 64×64/128×128 envelope are
+all validated. This is a deliberate deviation from upstream, which requires an explicit
+`Content-Type: image/png` and answers 400 otherwise; that check would reject a valid PNG
+sent the way Go's own `multipart.CreateFormFile` labels parts.
 
-`options` has eight fields: `model`, `pose`, `view`, `hatLayer`, `background`, `outline`,
-`shading`. `background` is accepted and then ignored (the background is composited in the
-browser with Canvas) - the other seven drive the render. **Upstream requires all eight to
-be present** and returns 400 if any is missing; this server fills in defaults, so it is
-the more lenient of the two.
+`options` has nine fields: `model`, `pose`, `view`, `hatLayer`, `background.mode`,
+`background.color`, `outline`, `shading`, `outlineColor`. Everything except `background`
+drives the render (the background is composited in the browser with Canvas).
+`outlineColor` is the outline colour as `"#rrggbb"` (either case), defaulting to the
+measured `#121114` (rgb(18,17,20)); it only affects pixels when `outline` > 0.
+**Upstream requires its eight fields to be present** and returns 400 if any is missing;
+this server fills in defaults, so it is the more lenient of the two.
 
 Response: `{"ok":true,"value":{"skin":{"width":64,"height":64,"detectedModel":"wide"},
 "character":{"width":22,"height":32,"base64":"<bare PNG base64, no data: prefix>"}}}`.
-Failures are HTTP 400 with `{"ok":false,"error":"..."}`.
+Failures are HTTP 400 with `{"ok":false,"code":"<stable>","error":"<localised prose>"}`.
+`code` (e.g. `tooLarge`, `badSkin`) is the field programs should switch on: `error`
+follows the request's `Accept-Language` and an operator can override it wholesale.
 
 ## Features
 

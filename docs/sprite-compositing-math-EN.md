@@ -5,7 +5,7 @@
 > Written: 2026-11-28
 > Framing: treats "skin texture → 24×33 sprite" as a 2D sampling problem (not a 3D renderer)
 > Method: black-box differential probing of `https://sss.1m3.jp/api/convert` (synthetic skins, per-face tagging, bit-plane decoding)
-> Every number here is measured, not inferred. The probe scripts live in the project's `.probe-dim2` probe directory.
+> Every number here is measured, not inferred. The probe tool ships with the repository (tools/probe); captures land outside version control, and the AO tiers can be regenerated with `go run ./tools/probe ao`.
 
 ---
 
@@ -127,7 +127,7 @@ A pose is not "rotating bones"; it is **an independent dx/dy per part, plus an o
   and a 6×6 square at outline=2 — 4-neighbour dilation would give a cross/diamond, and the result is a square ⇒ 8-neighbour.
 - **Only the outer silhouette is outlined, not the internal seams between parts** (measured: with the head front's left and right halves
   in different colours, at outline=1 there is no outline pixel at all between x12/x13).
-- **The colour is always `rgb(18,17,20)`** (re-checked 2026-11-28: decoding measured 18,17,20; the old document's 18,17,17 was a typo in the blue channel, off by 3; it is not black `0,0,0`, and neighbourhood colours are not sampled).
+- **The colour defaults to `rgb(18,17,20)` and can be overridden with `outlineColor`** (default re-checked 2026-11-28: decoding measured 18,17,20; the old document's 18,17,17 was a typo in the blue channel, off by 3; it is not black `0,0,0`, and neighbourhood colours are not sampled). `outlineColor` takes `"#rrggbb"` (either case) and alpha is always 255; omitting it keeps the measured default.
 - The outline sits **above the background and below the character** (outline pixels have alpha=255 and do not overlap the character).
 - Threshold: alpha > 0 counts as solid (measured: even a 1px semi-transparent pixel is outlined).
 
@@ -247,7 +247,7 @@ for dy := 0; dy < f.DstH; dy++ {
 Post-processing order (measured):
 1. composite all base faces (including the 12% desaturation)
 2. composite the overlay faces (same as above)
-3. **outline**: 8-neighbour dilate the composited alpha n times, writing `rgb(18,17,20)`
+3. **outline**: 8-neighbour dilate the composited alpha n times, writing `outlineColor` (default `rgb(18,17,20)`)
 4. expand the canvas: `+2n` width and height, with all content offset by `(n,n)`
 
 **Performance scale**: 22×32 = 704 pixels, 10 faces, about 7000 pixel writes per request + one 64×64 PNG decode

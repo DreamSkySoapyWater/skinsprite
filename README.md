@@ -37,16 +37,23 @@ curl -F 'skin=@skin.png;type=image/png' \
      http://localhost:8080/api/convert
 ```
 
-`skin` 分片**必须**显式带 `Content-Type: image/png`，否则返回 400（与原站一致）。
+`skin` 分片**不检查**声明的 `Content-Type`（发送 `application/octet-stream` 也接受）：
+合法性由字节本身决定——签名、IHDR、CRC、64×64/128×128 信封全部校验。这是一个**与原站
+不同**的有意偏差：原站要求显式 `Content-Type: image/png` 否则 400，而那个检查会拒绝
+Go 标准库 `multipart.CreateFormFile` 发出的合法 PNG（它标 octet-stream）。
 
-`options` 的八个字段是 `model`、`pose`、`view`、`hatLayer`、`background`、`outline`、
-`shading`；实际只有前五个和 `outline`、`shading` 参与渲染，`background` 会被忽略
-（背景由前端 Canvas 合成）。**原站要求八个字段全部存在**，缺任意一个即 400；
+`options` 的九个字段是 `model`、`pose`、`view`、`hatLayer`、`background.mode`、
+`background.color`、`outline`、`shading`、`outlineColor`；除 `background` 外的七个
+字段参与渲染（背景由前端 Canvas 合成）。`outlineColor` 是 `"#rrggbb"` 形式的描边
+颜色（大小写均可），缺省为实测默认色 `#121114`（rgb(18,17,20)），只在 `outline`>0
+时影响像素。**原站要求它的八个字段全部存在**，缺任意一个即 400；
 本服务对缺失字段取默认值，因此更宽松。
 
 响应：`{"ok":true,"value":{"skin":{"width":64,"height":64,"detectedModel":"wide"},
 "character":{"width":22,"height":32,"base64":"<PNG base64，不带 data: 前缀>"}}}`；
-失败为 HTTP 400 加 `{"ok":false,"error":"..."}`。
+失败为 HTTP 400 加 `{"ok":false,"code":"<稳定码>","error":"<本地化文案>"}`。
+`code`（如 `tooLarge`、`badSkin`）才是给程序判用的字段：`error` 随请求的
+`Accept-Language` 变化，管理员还可整体覆盖，不要匹配它的文字。
 
 ## 功能
 

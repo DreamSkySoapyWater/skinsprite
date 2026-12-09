@@ -95,17 +95,18 @@ Fix it and restart.
 | `opt.background` | Background |
 | `opt.bgColor` | Background colour |
 | `opt.outline` | Outline |
+| `opt.outlineColor` | Outline colour |
 | `opt.shading` | Shading (AO) |
 | `opt.modelWide` | wide |
 | `opt.modelSlim` | slim |
-| `opt.viewRight` | right |
-| `opt.viewLeft` | left |
-| `opt.hatOuter` | outer |
-| `opt.hatFlat` | flat |
-| `opt.hatOff` | off |
-| `opt.bgTransparent` | transparent |
-| `opt.bgCircle` | circle |
-| `opt.bgSolid` | solid |
+| `opt.viewRight` | Right |
+| `opt.viewLeft` | Left |
+| `opt.hatOuter` | Outer |
+| `opt.hatFlat` | Flush |
+| `opt.hatOff` | Off |
+| `opt.bgTransparent` | Transparent |
+| `opt.bgCircle` | Circle |
+| `opt.bgSolid` | Solid |
 | `btn.retry` | Retry (shown only after a failed conversion) |
 | `btn.busy` | Converting… |
 | `btn.save` | Save PNG |
@@ -121,26 +122,33 @@ Fix it and restart.
 | `err.network` | - |
 | `err.badResponse` | - |
 | `err.drawFailed` | - |
-| `err.tooLarge` | `{n}` = file size in MB |
+| `err.gridFailed` | - (aria suffix for one failed pose thumbnail) |
+| `err.tooLarge` | `{n}` = file size in MB; `{max}` = the cap (rendered from the server value) |
 | `meta.size` | `{w}` `{h}` `{dw}` `{dh}` `{s}` |
 | `meta.detected` | `{m}` = model name |
+| `pose.*` | the six pose names (`pose.standing` …, one per wire enum) |
+| `opt.pickSystem` / `opt.hex` | aria labels of the colour popover |
+| `drop.pick` | `{max}` = the cap |
 
 ### Server errors (the `error` field of `POST /api/convert`)
 
-| Key | Placeholders |
-|---|---|
-| `srv.notMultipart` | - |
-| `srv.noSkin` | - |
-| `srv.duplicate` | - |
-| `srv.badSkin` | - |
-| `srv.badOptions` | - |
-| `srv.badBody` | - |
-| `srv.internal` | - |
-| `srv.method` | - |
-| `srv.tooLarge` | `{n}` = byte limit |
+| Key | Placeholders | Stable code |
+|---|---|---|
+| `srv.notMultipart` | - | `notMultipart` |
+| `srv.noSkin` | - | `noSkin` |
+| `srv.duplicate` | - | `duplicate` |
+| `srv.badSkin` | - | `badSkin` |
+| `srv.badOptions` | - | `badOptions` |
+| `srv.badBody` | - | `badBody` |
+| `srv.internal` | - | `internal` |
+| `srv.method` | - | `method` |
+| `srv.tooLarge` | `{n}` = byte limit | `tooLarge` |
 
 Server errors pick their language from the request's `Accept-Language`. **No
-extra parameter is needed.**
+extra parameter is needed.** The envelope also carries a **stable code**:
+`{"ok":false,"code":"tooLarge","error":"…"}`. The code is derived from the key
+(the `srv.` prefix stripped) and survives language changes and operator
+overrides - programs switch on `code`; `error` is display text.
 
 ---
 
@@ -181,7 +189,8 @@ Files are inlined as `data:` URLs, so no extra static route is required.
 
 ## Language negotiation
 
-On first visit the server picks the best match from `Accept-Language`:
+On first visit the page requests the bare `GET /api/i18n` (no language segment)
+and the server picks the best match from `Accept-Language`:
 
 | Header | Result |
 |---|---|
@@ -192,16 +201,24 @@ On first visit the server picks the best match from `Accept-Language`:
 | anything else / absent | Japanese (the reference service is a Japanese site) |
 
 Once a visitor switches manually the choice is stored in `localStorage` and
-takes priority next time.
+takes priority next time - from then on the page requests
+`GET /api/i18n/{lang}`.
 
 `?lang=zh` forces a language.
+
+> Historical note: an earlier version requested `GET /api/i18n/` (empty
+> segment), which matched no route - negotiation never ran, every new visitor
+> landed on Japanese, and the header once rendered the literal key
+> `ui.title`. Fixed with the bare-path route (`handleI18nNegotiated`) and
+> route-level tests.
 
 ---
 
 ## HTTP endpoint
 
 ```
-GET /api/i18n/{lang}
+GET /api/i18n          ← negotiated from Accept-Language (first visit)
+GET /api/i18n/{lang}   ← explicit language (after a switch)
 ```
 
 `{lang}` is one of `zh`, `zh-TW`, `en`, `ja`. An unknown value is **not** a 404:
@@ -213,11 +230,20 @@ a blank page.
   "lang": "zh",
   "messages": { "btn.convert": "转换", "...": "..." },
   "brand": { "title": "...", "logo": "data:image/svg+xml;base64,..." },
-  "languages": ["zh", "zh-TW", "en", "ja"]
+  "languages": ["zh", "zh-TW", "en", "ja"],
+  "maxUpload": 1048576
 }
 ```
 
+`maxUpload` is the **effective** skin-size cap in bytes. The bundled page drives
+its own size gate and the `{max}` placeholder from this value - whatever
+`-max-upload` says, the page says the same. (It used to be hardcoded to 1 MB,
+so raising the flag changed nothing for a bundled-UI visitor.)
+
 The response carries an `ETag` and `Cache-Control: public, max-age=300`.
+`Content-Language` names the language the body is **actually in** (an unknown
+segment falls back, and the header follows the fallback rather than echoing the
+raw request segment).
 
 ---
 
