@@ -29,7 +29,8 @@ package skin
 //
 // Resolution order for a face's table, most specific first:
 //
-//  1. a table installed with InstallCapturedTables (a capture tool's output);
+//  1. a table installed by a test with installCapturedTables (a capture tool's
+//     output);
 //  2. the measured tables in measuredTables;
 //  3. GenerateIndexMap.
 //
@@ -280,34 +281,11 @@ var measuredTables = map[SampleKey]SampleTable{
 }
 
 // capturedTables, when non-nil, takes precedence over measuredTables. It is
-// read once per face per request, so it is an atomic pointer rather than a
-// mutex-guarded map: install once at start-up, then read lock-free.
+// written only by tests (captured_tables_test.go): production never installs
+// one, so the nil-pointer fast path is the only cost the request path pays.
+// The hook lives in the production file rather than a _test file because
+// lookupTable reads it, but the atomic pointer keeps that read lock-free.
 var capturedTables atomic.Pointer[map[SampleKey]SampleTable]
-
-// InstallCapturedTables replaces the generated and measured sampling tables
-// with tables captured from the reference service. A nil or empty map removes
-// the override and restores the built-in tables.
-//
-// Keys are normalised through basePartName, so a capture may use either the
-// base part name or the "_overlay" name and will serve both layers of the same
-// box. Installing a key twice (through both spellings) is a caller bug; the
-// last one in map iteration order wins, so install one spelling per geometry.
-//
-// It exists so a future capture tool can drop in exact per-face maps without
-// touching render.go: the compositor asks lookupTable for a table and never
-// builds one itself. The map must not be mutated after the call.
-func InstallCapturedTables(t map[SampleKey]SampleTable) {
-	if len(t) == 0 {
-		capturedTables.Store(nil)
-		return
-	}
-	norm := make(map[SampleKey]SampleTable, len(t))
-	for k, v := range t {
-		k.Part = basePartName(k.Part)
-		norm[k] = v
-	}
-	capturedTables.Store(&norm)
-}
 
 // lookupTable resolves the sampling table for a face, filling any axis the
 // chosen table leaves missing or the wrong length from GenerateIndexMap. The

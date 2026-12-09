@@ -91,15 +91,6 @@ const (
 // over the chunk type and data (4 + 13 bytes for IHDR), never the length.
 var pngCRCTable = crc32.MakeTable(crc32.IEEE)
 
-// DecodeSkin reads a PNG skin from r, validates it, and returns its pixels
-// together with width and height.
-//
-// The result is always *image.NRGBA, so callers never need the type switch a
-// bare png.Decode forces (ct=0 yields *image.Gray, ct=2 *image.RGBA, ct=3
-// *image.Paletted - an unchecked *image.NRGBA assertion panics on all three).
-// Every pixel has already been through the 12% Rec.601 desaturation the
-// upstream service applies before compositing.
-//
 // DecodeSkin reads a PNG skin from r, validates it, and returns a normalised
 // 64x64 pixel buffer together with the source width and height.
 //

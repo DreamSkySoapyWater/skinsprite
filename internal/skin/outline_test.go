@@ -1,6 +1,7 @@
 package skin
 
 import (
+	"bytes"
 	"fmt"
 	"image"
 	"math/rand"
@@ -16,6 +17,12 @@ import (
 // cost. It exists only as an oracle for the tests and is intentionally dumb: no
 // separable passes, no mask reused between passes, no early exits.
 func outlineRef(src *image.NRGBA, n int) *image.NRGBA {
+	return outlineRefColor(src, n, outlineRed, outlineGreen, outlineBlue)
+}
+
+// outlineRefColor is outlineRef with an explicit paint colour, so the oracle
+// covers AddOutlineColor as well as the default AddOutline.
+func outlineRefColor(src *image.NRGBA, n int, r, g, b uint8) *image.NRGBA {
 	if n < 0 {
 		n = 0
 	}
@@ -71,9 +78,9 @@ func outlineRef(src *image.NRGBA, n int) *image.NRGBA {
 				}
 			}
 			if hit {
-				dst.Pix[di+0] = outlineRed
-				dst.Pix[di+1] = outlineGreen
-				dst.Pix[di+2] = outlineBlue
+				dst.Pix[di+0] = r
+				dst.Pix[di+1] = g
+				dst.Pix[di+2] = b
 				dst.Pix[di+3] = outlineAlpha
 			}
 		}
@@ -373,6 +380,106 @@ func TestAddOutlineColour(t *testing.T) {
 	// Guards against the historical "18,17,17" typo.
 	if outlineBlue == 17 {
 		t.Error("outline blue channel is 17; the measured value is 20")
+	}
+}
+
+// TestAddOutlineColorPaintsGivenRGB pins the override's pixel contract: every
+// dilation-band pixel is exactly (r,g,b,255), whatever the requested colour,
+// and the source pixels are still untouched. Pure black and pure white source
+// bodies make a channel mix-up (or a leftover hardcoded default) visible; the
+// colour-equals-body combinations are skipped because an outline pixel that
+// matches the body is indistinguishable from it by construction.
+func TestAddOutlineColorPaintsGivenRGB(t *testing.T) {
+	cases := []struct {
+		r, g, b uint8
+	}{
+		{255, 0, 0},     // red: the wire test's colour
+		{0, 0, 0},       // black: distinct from the default in every channel
+		{255, 255, 255}, // white: alpha must stay 255, not become part of the colour
+		{18, 17, 20},    // the measured default, spelled out
+		{1, 254, 127},   // arbitrary, catches channel swaps
+	}
+	for _, c := range cases {
+		for _, body := range [][4]uint8{{0, 0, 0, 255}, {255, 255, 255, 255}} {
+			if c.r == body[0] && c.g == body[1] && c.b == body[2] {
+				continue // outline and body would be identical pixels
+			}
+			src := outlineSolidImage(4, 4, body[0], body[1], body[2], body[3])
+			got := AddOutlineColor(src, 2, c.r, c.g, c.b)
+
+			wantOutline := [4]uint8{c.r, c.g, c.b, 255}
+			seen := 0
+			for y := 0; y < got.Rect.Dy(); y++ {
+				for x := 0; x < got.Rect.Dx(); x++ {
+					p := outlinePixelAt(got, x, y)
+					if p == body {
+						continue // source pixel
+					}
+					if p != wantOutline {
+						t.Fatalf("colour %v body %v: pixel (%d,%d) = %v, want outline %v",
+							c, body, x, y, p, wantOutline)
+					}
+					seen++
+				}
+			}
+			if seen != 48 {
+				t.Errorf("colour %v body %v: outline pixel count = %d, want 48", c, body, seen)
+			}
+		}
+	}
+}
+
+// TestAddOutlineColorMatchesNaiveReference runs the coloured path against the
+// same naive oracle the default path is held to, across several colours, so the
+// override cannot change anything but the painted RGB.
+func TestAddOutlineColorMatchesNaiveReference(t *testing.T) {
+	rnd := rand.New(rand.NewSource(20261208))
+	colours := [][3]uint8{{255, 0, 0}, {0, 0, 0}, {18, 17, 20}, {3, 200, 99}}
+	for _, c := range colours {
+		for _, dims := range [][3]int{{8, 8, 1}, {22, 32, 2}, {1, 7, 1}, {5, 3, 4}} {
+			src := outlineRandomImage(rnd, dims[0], dims[1])
+			got := AddOutlineColor(src, dims[2], c[0], c[1], c[2])
+			want := outlineRefColor(src, dims[2], c[0], c[1], c[2])
+			if got.Rect != want.Rect {
+				t.Fatalf("colour %v %dx%d n=%d: bounds = %v, want %v", c, dims[0], dims[1], dims[2], got.Rect, want.Rect)
+			}
+			if !bytes.Equal(got.Pix, want.Pix) {
+				for i := range want.Pix {
+					if got.Pix[i] != want.Pix[i] {
+						t.Fatalf("colour %v %dx%d n=%d: byte %d = %d, want %d",
+							c, dims[0], dims[1], dims[2], i, got.Pix[i], want.Pix[i])
+					}
+				}
+			}
+		}
+	}
+}
+
+// TestAddOutlineDefaultEqualsMeasuredColour pins the wrapper: AddOutline must
+// stay byte-identical to AddOutlineColor with the measured constants, for every
+// shape of input, so the default path's goldens cannot drift when the override
+// is exercised.
+func TestAddOutlineDefaultEqualsMeasuredColour(t *testing.T) {
+	rnd := rand.New(rand.NewSource(4242))
+	fixtures := []*image.NRGBA{
+		outlineRandomImage(rnd, 9, 6),
+		outlineRandomImage(rnd, 22, 32),
+		outlineSolidImage(4, 4, 200, 100, 50, 255),
+		image.NewNRGBA(image.Rect(0, 0, 5, 4)), // fully transparent
+		nil,
+	}
+	for fi, src := range fixtures {
+		for n := 0; n <= 4; n++ {
+			def := AddOutline(src, n)
+			explicit := AddOutlineColor(src, n, outlineRed, outlineGreen, outlineBlue)
+			if def.Rect != explicit.Rect || def.Stride != explicit.Stride {
+				t.Fatalf("fixture %d n=%d: geometry differs: %v/%d vs %v/%d",
+					fi, n, def.Rect, def.Stride, explicit.Rect, explicit.Stride)
+			}
+			if !bytes.Equal(def.Pix, explicit.Pix) {
+				t.Fatalf("fixture %d n=%d: default wrapper is not byte-identical to the measured-colour call", fi, n)
+			}
+		}
 	}
 }
 

@@ -4,7 +4,8 @@ import "image"
 
 // Silhouette outline colour, measured from the reference service as
 // rgb(18,17,20) at alpha 255 (docs/sprite-compositing-math.md §4; the older
-// "18,17,17" note was a typo in the blue channel).
+// "18,17,17" note was a typo in the blue channel). This is the DEFAULT only:
+// callers that need another colour use AddOutlineColor.
 const (
 	outlineRed   uint8 = 18
 	outlineGreen uint8 = 17
@@ -12,16 +13,26 @@ const (
 	outlineAlpha uint8 = 255
 )
 
-// AddOutline draws a silhouette outline of thickness n around src and returns
-// the result on a new canvas that is 2n pixels wider and 2n pixels taller, with
-// src copied in at offset (n, n).
+// AddOutline draws a silhouette outline of thickness n around src in the
+// measured default colour rgb(18,17,20) at alpha 255. It is exactly
+// AddOutlineColor(src, n, outlineRed, outlineGreen, outlineBlue); the algorithm
+// and every other guarantee are documented there.
+func AddOutline(src *image.NRGBA, n int) *image.NRGBA {
+	return AddOutlineColor(src, n, outlineRed, outlineGreen, outlineBlue)
+}
+
+// AddOutlineColor draws a silhouette outline of thickness n around src in the
+// colour (r, g, b) and returns the result on a new canvas that is 2n pixels
+// wider and 2n pixels taller, with src copied in at offset (n, n).
 //
 // The outline is an n-iteration 8-connected (Chebyshev) dilation of src's alpha
-// mask, painted in rgb(18,17,20) at alpha 255. Only the alpha mask is dilated,
-// so adjacent body parts that touch merge into one solid region and their shared
-// seam is never outlined; interior colour boundaries are likewise untouched.
-// "Solid" means alpha > 0, matching the measured threshold, so a nearly
-// transparent pixel is treated as solid and is never repainted.
+// mask, painted at alpha 255. r, g and b replace the measured default
+// rgb(18,17,20) channel for channel; the alpha of every outline pixel is always
+// 255, whatever the source. Only the alpha mask is dilated, so adjacent body
+// parts that touch merge into one solid region and their shared seam is never
+// outlined; interior colour boundaries are likewise untouched. "Solid" means
+// alpha > 0, matching the measured threshold, so a nearly transparent pixel is
+// treated as solid and is never repainted.
 //
 // Outline pixels never overwrite a pixel of src: the outline is conceptually
 // drawn beneath the character, so every pixel with non-zero source alpha keeps
@@ -43,7 +54,7 @@ const (
 // 2-D implementation (outlineRef in outline_test.go); on a 28x37 mask at n=2
 // the dilation core measures ~17.9 us versus ~96.8 us naive, i.e. about a
 // fifth of the cost.
-func AddOutline(src *image.NRGBA, n int) *image.NRGBA {
+func AddOutlineColor(src *image.NRGBA, n int, r, g, b uint8) *image.NRGBA {
 	if n < 0 {
 		n = 0
 	}
@@ -108,9 +119,9 @@ func AddOutline(src *image.NRGBA, n int) *image.NRGBA {
 			if p[3] != 0 {
 				continue // never overwrite a source pixel
 			}
-			p[0] = outlineRed
-			p[1] = outlineGreen
-			p[2] = outlineBlue
+			p[0] = r
+			p[1] = g
+			p[2] = b
 			p[3] = outlineAlpha
 		}
 	}

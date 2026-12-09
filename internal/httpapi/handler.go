@@ -61,7 +61,21 @@ const (
 	// etagVersion is mixed into every conversion ETag. Bump it whenever a
 	// change to the decoder or the compositor can change the output pixels for
 	// unchanged input, otherwise clients will revalidate to a stale 304.
-	etagVersion = "skinsprite/1"
+	//
+	// Adding a field to canonicalOptions is the narrow exception: it changes the
+	// hashed string itself, so every request gets a fresh ETag without a bump -
+	// but ONLY when the new field is appended unconditionally for every request
+	// AND requests that omit it render the same pixels as before. That is how
+	// outlineColor was introduced (every canonical string gained a trailing
+	// field). Neither holds for a compositor change: a commit that alters
+	// sampling tables or geometry for unchanged input MUST bump this version,
+	// and the golden-sprite test in internal/skin (TestGoldenSpritePixels)
+	// fails on exactly that event to force the bump at review time.
+	//
+	// Skinsprite/2 closes a historical gap: published commits changed the
+	// sampling tables while the version stayed /1, so clients of those builds
+	// could revalidate to stale pixels forever.
+	etagVersion = "skinsprite/2"
 
 	// cacheControlConvert allows a private cache to keep the sprite but forces
 	// revalidation before every reuse. The response is a pure function of the
@@ -80,21 +94,15 @@ const (
 	contentTypeJSON = "application/json; charset=utf-8"
 )
 
-// Rejection messages. These are the only strings that may reach a client, and
-// they are compile-time constants: no err.Error(), and therefore no file path,
-// no Go type name and no package prefix, can ever leak through this path.
-//
-// The wording is Japanese because the bundled UI is Japanese-first and the
-// reference service answered in Japanese. keyBadOptions is the one string
-// copied verbatim from the measured upstream behaviour; the others are ours.
 // Rejection messages. These are i18n keys, not prose: the text is resolved from
 // the catalogue at response time using the request's Accept-Language, and an
-// operator can replace any of it in the config directory.
+// operator can replace any of it in the config directory. The envelope adds a
+// stable code derived from the key (see errorCode), so clients never have to
+// match prose.
 //
-// The invariant this block used to guarantee - that no err.Error(), file path,
-// Go type name or package prefix can reach a client - still holds, because only
-// catalogue values are ever looked up. Passing raw error text to writeError
-// remains forbidden.
+// The invariant this guarantees is that no err.Error(), file path, Go type name
+// or package prefix can reach a client: only catalogue values are ever looked
+// up, and passing raw error text to writeError remains forbidden.
 const (
 	keyNotMultipart = "srv.notMultipart"
 	keyNoSkin       = "srv.noSkin"
@@ -158,6 +166,15 @@ func New(cfg Config) *Server {
 	mux.HandleFunc("POST /api/convert", s.handleConvert)
 	mux.HandleFunc("GET /healthz", s.handleHealthz)
 	mux.HandleFunc("GET /api/i18n/{lang}", s.handleI18n)
+	// The bare path is the first-visit case: no ?lang, no localStorage. The
+	// browser cannot know which tag to ask for - that is the server's job, and
+	// i18n.Match is the resolver the error paths already use. Registering the
+	// route (rather than having the client send a guessed tag) is what makes
+	// the documented Accept-Language negotiation real. An empty or absent
+	// {lang} segment lands here because "{lang}" does not match an empty
+	// segment.
+	mux.HandleFunc("GET /api/i18n", s.handleI18nNegotiated)
+	mux.HandleFunc("GET /api/i18n/{$}", s.handleI18nNegotiated)
 	// One catch-all rather than extra method-specific patterns: net/http's
 	// ServeMux refuses to register a method-less "/api/convert" next to
 	// "GET /" ("matches fewer methods but has a more general path"), and a
@@ -215,8 +232,26 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 // with the same content tag the static assets use rather than served
 // no-store.
 func (s *Server) handleI18n(w http.ResponseWriter, r *http.Request) {
-	lang := i18n.Lang(r.PathValue("lang"))
-	payload := i18n.PayloadFor(lang, s.brand)
+	s.writeI18n(w, r, i18n.Lang(r.PathValue("lang")))
+}
+
+// handleI18nNegotiated serves the catalogue for the request's Accept-Language.
+// It is the GET /api/i18n (no segment) route: a first visit has no stored
+// choice, so the server resolves the browser's preference here - the same
+// resolver the error paths use, so both cannot disagree about what a
+// "zh-CN,ja;q=0.8" browser gets.
+func (s *Server) handleI18nNegotiated(w http.ResponseWriter, r *http.Request) {
+	s.writeI18n(w, r, i18n.Match(r.Header.Get("Accept-Language")))
+}
+
+// writeI18n renders the payload for one language.
+//
+// Content-Language is set from the RESOLVED language, not the raw request: for
+// an unknown tag the body is the default language's text, and a header naming
+// a language the body is not in is wrong metadata for caches and assistive
+// tech.
+func (s *Server) writeI18n(w http.ResponseWriter, r *http.Request, lang i18n.Lang) {
+	payload := i18n.PayloadFor(lang, s.brand, s.maxUpload)
 
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -227,7 +262,7 @@ func (s *Server) handleI18n(w http.ResponseWriter, r *http.Request) {
 	tag := fmt.Sprintf(`"%08x"`, fnv32a(body))
 	h := w.Header()
 	h.Set("Content-Type", contentTypeJSON)
-	h.Set("Content-Language", string(lang))
+	h.Set("Content-Language", string(payload.Lang))
 	h.Set("Cache-Control", "public, max-age=300")
 	h.Set("ETag", tag)
 	h.Set("X-Content-Type-Options", "nosniff")
@@ -364,6 +399,10 @@ func (s *Server) handleConvert(w http.ResponseWriter, r *http.Request) {
 	// is exactly what a 304 says, the browser can skip decoding a fresh base64
 	// sprite, and the alternative - an error status - would make a legitimate
 	// cache hit look like a failed conversion to fetch().
+	//
+	// Only literal tags match. "*" is refused by design (etagMatches): on a
+	// body-keyed endpoint it would certify a representation this request never
+	// produced, and it would bypass every etagVersion bump.
 	if etagMatches(r.Header.Get("If-None-Match"), etag) {
 		h := w.Header()
 		h.Set("ETag", etag)
@@ -431,11 +470,14 @@ func (s *Server) readUpload(r *http.Request) (skinPNG, optionsJSON []byte, rejec
 
 	// The skin part's declared Content-Type is deliberately NOT checked.
 	// Measured upstream behaviour is a 400 unless the part says image/png
-	// (docs/design-notes.md, pitfall #1), but that check rejects a perfectly good PNG sent
-	// by a client that labels it application/octet-stream - which is exactly
-	// what Go's own multipart.CreateFormFile does. The bytes are what matter,
-	// and DecodeSkin validates them strictly (signature, IHDR, CRC, envelope),
-	// so this is a documented, deliberate deviation rather than an oversight.
+	// (docs/design-notes.md, pitfall #1), and the READMEs of this project
+	// described the same rule before it was removed - but that check rejects a
+	// perfectly good PNG sent by a client that labels it
+	// application/octet-stream, which is exactly what Go's own
+	// multipart.CreateFormFile does. The bytes are what matter, and DecodeSkin
+	// validates them strictly (signature, IHDR, CRC, envelope), so accepting
+	// any part Content-Type is a deliberate deviation from upstream: the
+	// decoder is the validator, not the label.
 	var sawSkin, sawOptions bool
 	for {
 		part, err := mr.NextPart()
@@ -525,31 +567,58 @@ func isTooLarge(err error) bool {
 // translation for free. The resolved string is JSON-escaped instead of
 // interpolated raw, because catalogue text is operator-editable and may contain
 // quotes.
+//
+// The envelope also carries a stable `code` derived from the key
+// ("srv.tooLarge" -> "tooLarge"). Prose varies with Accept-Language and with
+// operator overrides, so a client that matches text breaks on deploy; the code
+// is the machine-readable discriminator and the documented thing to switch on.
 func (s *Server) writeError(w http.ResponseWriter, r *http.Request, status int, key string) {
 	if key == "" {
 		key = keyInternal
 	}
 	lang := i18n.Match(r.Header.Get("Accept-Language"))
-	msg := i18n.Lookup(lang, key)
+	msg := s.resolveErrorText(lang, key)
 	h := w.Header()
 	h.Set("Content-Type", contentTypeJSON)
 	h.Set("Content-Language", string(lang))
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
 	// Still never err.Error(): only a catalogue value can reach this point.
-	body, err := json.Marshal(errorEnvelope{Ok: false, Error: msg})
+	body, err := json.Marshal(errorEnvelope{Ok: false, Code: errorCode(key), Error: msg})
 	if err != nil {
-		// json.Marshal on two strings cannot fail; keep the shape correct anyway.
-		body = []byte(`{"ok":false,"error":""}`)
+		// json.Marshal on strings cannot fail; keep the shape correct anyway.
+		body = []byte(`{"ok":false,"code":"internal","error":""}`)
 	}
 	h.Set("Content-Length", strconv.Itoa(len(body)))
 	w.WriteHeader(status)
 	w.Write(body)
 }
 
-// errorEnvelope is the failure document.
+// resolveErrorText looks up one key and substitutes its placeholders. Place-
+// holders exist because the value they name is per-deployment (the upload
+// cap); substituting here rather than at start-up is what keeps a runtime
+// -max-upload change (or an override file edit) from going stale in a cached
+// formatted string.
+func (s *Server) resolveErrorText(lang i18n.Lang, key string) string {
+	msg := i18n.Lookup(lang, key)
+	if strings.Contains(msg, "{n}") {
+		msg = strings.ReplaceAll(msg, "{n}", strconv.FormatInt(s.maxUpload, 10))
+	}
+	return msg
+}
+
+// errorCode derives the stable machine-readable code from an i18n key:
+// "srv.tooLarge" -> "tooLarge". The srv. prefix is the keys' namespace, so the
+// suffix is the identity.
+func errorCode(key string) string {
+	return strings.TrimPrefix(key, "srv.")
+}
+
+// errorEnvelope is the failure document. Code is stable across languages and
+// operator edits; error is display text only.
 type errorEnvelope struct {
 	Ok    bool   `json:"ok"`
+	Code  string `json:"code"`
 	Error string `json:"error"`
 }
 
@@ -580,8 +649,16 @@ func conversionETag(skinPNG []byte, opts skin.Options) string {
 // Unset strings are replaced by the value they default to, so "auto" and "" hash
 // alike, as do two requests that differ only in field order or JSON spacing.
 // The "|" separator is safe because every enum value is a lowercase ASCII word
-// validated by ParseOptions; a future option that can contain "|" must switch
-// to a length-prefixed encoding instead.
+// validated by ParseOptions and the outline colour is "#rrggbb" (hex digits and
+// '#'); a future option that can contain "|" must switch to a length-prefixed
+// encoding instead.
+//
+// The outline colour is appended ALWAYS, lowercased and empty when unset. It
+// has no orDefault fold: an unset colour renders as the measured default
+// rgb(18,17,20), but a request that names a colour explicitly is a different
+// request and gets its own tag. Adding this field rehashed every existing ETag
+// once; that is fine because convert responses are private,no-cache and simply
+// revalidate.
 func canonicalOptions(o skin.Options) string {
 	return strings.Join([]string{
 		orDefault(o.Model, "auto"),
@@ -590,6 +667,7 @@ func canonicalOptions(o skin.Options) string {
 		orDefault(o.HatLayer, "outer"),
 		strconv.Itoa(o.Outline),
 		strconv.Itoa(o.Shading),
+		strings.ToLower(o.OutlineColor),
 	}, "|")
 }
 
@@ -608,7 +686,14 @@ func quoteETag(sum uint64) string {
 // etagMatches reports whether an If-None-Match header names etag.
 //
 // Matching is the weak comparison RFC 9110 requires for If-None-Match: the W/
-// prefix is stripped before comparing. "*" matches any existing representation.
+// prefix is stripped before comparing. "*" deliberately does NOT match: on this
+// endpoint the representation is keyed by the request body, which is not part
+// of an HTTP cache key, so "any current representation" is not a claim a client
+// can meaningfully make - it has no way of knowing what this request would
+// produce. Honouring "*" would answer 304 for a (skin, options) pair the
+// client never requested, and it is also the one header value that would
+// survive an etagVersion bump: a client that always sends "*" would keep stale
+// pixels across a renderer upgrade. Only literal tags match.
 //
 // The header is attacker-controlled and may be up to Server.MaxHeaderBytes (1
 // MiB by default), so this scans it in place: no strings.Split, no per-candidate
@@ -631,9 +716,6 @@ func etagMatches(header, etag string) bool {
 			header = ""
 		}
 		candidate = strings.TrimSpace(candidate)
-		if candidate == "*" {
-			return true
-		}
 		if strings.TrimPrefix(candidate, "W/") == etag {
 			return true
 		}

@@ -58,6 +58,12 @@ type Payload struct {
 	Brand    PayloadBrand      `json:"brand"`
 	// Languages lists the tags the switcher should offer, in display order.
 	Languages []string `json:"languages"`
+	// MaxUpload is the effective skin-size cap in bytes. The page's own
+	// pre-check and its error copy follow THIS value: the numbers used to be
+	// hardcoded in the HTML, so raising -max-upload server-side changed
+	// nothing for a bundled-UI visitor. 0 means "unknown" and lets the page
+	// keep its fallback.
+	MaxUpload int64 `json:"maxUpload,omitempty"`
 }
 
 // PayloadBrand is the wire shape of the brand overrides. Empty fields are
@@ -75,7 +81,10 @@ type PayloadBrand struct {
 // PayloadFor assembles the document for one language. An unsupported lang
 // resolves to the default rather than erroring: a stale bookmark to /zh-Hant/
 // should show the UI, not a 404.
-func PayloadFor(lang Lang, brand Brand) Payload {
+//
+// maxUpload feeds the page's own size gate; 0 omits the field and the page
+// keeps its built-in fallback.
+func PayloadFor(lang Lang, brand Brand, maxUpload int64) Payload {
 	if !Valid(string(lang)) {
 		lang = DefaultLang
 	}
@@ -91,6 +100,7 @@ func PayloadFor(lang Lang, brand Brand) Payload {
 		Lang:      string(lang),
 		Messages:  msgs,
 		Languages: langs,
+		MaxUpload: maxUpload,
 		Brand: PayloadBrand{
 			Title:      brand.Title,
 			Subtitle:   brand.Subtitle,

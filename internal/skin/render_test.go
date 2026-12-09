@@ -257,6 +257,83 @@ func TestRenderOutlineGrowsByFourAtTwo(t *testing.T) {
 	}
 }
 
+// TestRenderOutlineColorPaintsBorderBand pins the render-level override: with
+// Outline=1 and OutlineColor="#ff0000" every outline pixel is exactly
+// (255,0,0,255), no body pixel is repainted, and the measured default colour
+// appears nowhere.
+func TestRenderOutlineColorPaintsBorderBand(t *testing.T) {
+	img := renderBodySkin(ModelWide, color.NRGBA{90, 120, 160, 0xff})
+	out, _ := renderMust(t, img, Options{
+		Model: "wide", HatLayer: "off", Outline: 1, OutlineColor: "#ff0000",
+	})
+	// 22x32 body plus 2*1 per axis.
+	if got := out.Bounds(); got.Dx() != 24 || got.Dy() != 34 {
+		t.Fatalf("canvas %dx%d, want 24x34", got.Dx(), got.Dy())
+	}
+
+	want := [4]uint8{255, 0, 0, 255}
+	defaultColour := [4]uint8{outlineRed, outlineGreen, outlineBlue, outlineAlpha}
+	body := [4]uint8{90, 120, 160, 255}
+	outlinePx := 0
+	for y := 0; y < out.Bounds().Dy(); y++ {
+		for x := 0; x < out.Bounds().Dx(); x++ {
+			p := renderAt(t, out, x, y)
+			switch p {
+			case body:
+				// source pixel: must be untouched
+			case want:
+				outlinePx++
+			case [4]uint8{}:
+				// transparent canvas, legitimate where the silhouette has a notch
+			default:
+				t.Fatalf("pixel (%d,%d) = %v, want outline %v, body %v or transparent", x, y, p, want, body)
+			}
+			if p == defaultColour {
+				t.Fatalf("pixel (%d,%d) is the measured default colour although #ff0000 was requested", x, y)
+			}
+		}
+	}
+	if outlinePx == 0 {
+		t.Fatal("no outline pixel in the border band")
+	}
+	// (1,0) sits directly above the head side face (source (0,0), solid), so at
+	// n=1 it is unambiguously an outline pixel.
+	if p := renderAt(t, out, 1, 0); p != want {
+		t.Errorf("border pixel (1,0) = %v, want %v", p, want)
+	}
+}
+
+// TestRenderOutlineColorUnsetIsByteIdentical pins the compatibility rule: an
+// unset OutlineColor renders byte-for-byte what the renderer produced before
+// the option existed, and spelling the measured default explicitly
+// ("#121114") is pixel-identical to leaving the field unset.
+func TestRenderOutlineColorUnsetIsByteIdentical(t *testing.T) {
+	img := renderBodySkin(ModelWide, color.NRGBA{90, 120, 160, 0xff})
+	hat := renderPart(t, ModelWide, "head_overlay").Face(FaceFront)
+	renderFill(img, Rect{X: hat.X, Y: hat.Y, W: 1, H: 1}, color.NRGBA{250, 30, 30, 0xff})
+
+	for _, outline := range []int{0, 1, 2} {
+		base := Options{Model: "wide", HatLayer: "outer", Outline: outline, Shading: 40}
+		plain, _ := renderMust(t, img, base)
+		explicit := base
+		explicit.OutlineColor = "#121114"
+		same, _ := renderMust(t, img, explicit)
+		if !bytes.Equal(plain.Pix, same.Pix) {
+			t.Errorf("outline=%d: \"#121114\" differs from the unset default", outline)
+		}
+	}
+
+	// A non-default colour must actually change pixels once an outline exists.
+	base := Options{Model: "wide", HatLayer: "off", Outline: 2}
+	plain, _ := renderMust(t, img, base)
+	red := base
+	red.OutlineColor = "#ff0000"
+	coloured, _ := renderMust(t, img, red)
+	if bytes.Equal(plain.Pix, coloured.Pix) {
+		t.Error("outlineColor changed nothing at outline=2")
+	}
+}
+
 // -----------------------------------------------------------------------------
 // ParseOptions
 // -----------------------------------------------------------------------------
@@ -280,8 +357,27 @@ func TestParseOptionsRejects(t *testing.T) {
 		`{"shading":101}`,
 		`{"shading":-5}`,
 		`{"outline":"1"}`,
+		// outlineColor: only "#rrggbb" is on the wire. The 3-digit shorthand,
+		// the 8-digit alpha form, a missing '#', a wrong length, non-hex digits
+		// and the present-but-empty string are all rejected.
+		`{"outlineColor":"ff0000"}`,
+		`{"outlineColor":"#f00"}`,
+		`{"outlineColor":"#ff00000"}`,
+		`{"outlineColor":"#ff000"}`,
+		`{"outlineColor":"#gg0000"}`,
+		`{"outlineColor":"#ff 000"}`,
+		`{"outlineColor":"#ff0000ff"}`,
+		`{"outlineColor":""}`,
+		`{"outlineColor":123}`,
 		"not json",
 		`{} {}`,
+		// A stray closing delimiter: dec.More() only peeks for another
+		// ARRAY/OBJECT element, so a bare closer must be caught by the second
+		// Decode, not the More check.
+		`{"outline":1}}`,
+		`{"outline":1}]`,
+		// A bare null is not "all defaults"; the wire contract is an object.
+		`null`,
 	}
 	for _, raw := range bad {
 		if _, err := ParseOptions([]byte(raw)); err == nil {
@@ -315,6 +411,22 @@ func TestParseOptionsAccepts(t *testing.T) {
 			`{"future":{"x":1},"shading":100}`,
 			Options{Shading: 100},
 		},
+		{
+			// The outline colour is accepted in either case. Options keeps the
+			// spelling it was given; only the ETag canonicalisation lowercases.
+			`{"outlineColor":"#FF0000"}`,
+			Options{OutlineColor: "#FF0000"},
+		},
+		{
+			`{"outlineColor":"#ff0000"}`,
+			Options{OutlineColor: "#ff0000"},
+		},
+		{
+			// Accepted regardless of outline: the colour is legal on the wire and
+			// only becomes pixels when an outline is drawn.
+			`{"outline":0,"outlineColor":"#123abc"}`,
+			Options{OutlineColor: "#123abc"},
+		},
 	}
 	for _, c := range cases {
 		got, err := ParseOptions([]byte(c.raw))
@@ -340,6 +452,9 @@ func TestRenderRejectsBadOptions(t *testing.T) {
 		{HatLayer: "inner"},
 		{Outline: 3},
 		{Shading: 101},
+		{OutlineColor: "red"},
+		{OutlineColor: "#f00"},
+		{OutlineColor: "#ff0000ff"},
 	}
 	for _, opts := range bad {
 		if _, _, err := Render(img, opts); !errors.Is(err, ErrInvalidOptions) {
@@ -559,8 +674,8 @@ func TestRenderShadingTiers(t *testing.T) {
 		{"torso side", 8, 20, 199}, // 255 * 780/1000, round half up
 		{"near arm front", 5, 20, 255},
 		{"near arm side", 2, 20, 199},
-		{"far leg front", 13, 28, 235}, // 255 * 920/1000, measured 92 in ao.log
-		{"near leg front", 9, 28, 255}, // measured 100 in ao.log: the near leg front is NOT darkened
+		{"far leg front", 13, 28, 235}, // 255 * 920/1000, measured 92 per the ao capture
+		{"near leg front", 9, 28, 255}, // measured 100 per the ao capture: the near leg front is NOT darkened
 	}
 	for _, c := range cases {
 		if p := renderAt(t, dark, c.x, c.y); p[0] != c.want || p[1] != c.want || p[2] != c.want {
@@ -665,9 +780,9 @@ func TestRenderUsesInstalledSamplingTables(t *testing.T) {
 			color.NRGBA{uint8(20 * x), 0, 0, 0xff})
 	}
 
-	defer InstallCapturedTables(nil)
+	defer installCapturedTables(nil)
 	key := SampleKey{Part: "head", Face: FaceFront, SrcW: 8, SrcH: 8, DstW: 16, DstH: 16}
-	InstallCapturedTables(map[SampleKey]SampleTable{
+	installCapturedTables(map[SampleKey]SampleTable{
 		key: {Cols: make([]int, 16), Rows: GenerateIndexMap(8, 16)},
 	})
 
@@ -678,7 +793,7 @@ func TestRenderUsesInstalledSamplingTables(t *testing.T) {
 		}
 	}
 
-	InstallCapturedTables(nil)
+	installCapturedTables(nil)
 	out, _ = renderMust(t, img, Options{Model: "wide", HatLayer: "off", Shading: 0})
 	if p := renderAt(t, out, 21, 5); p[0] == 0 {
 		t.Error("clearing the override did not restore the generated table")
@@ -814,8 +929,8 @@ func TestBaseAndOverlayShareSamplingTables(t *testing.T) {
 // measured one, the measured one beats the generated one, and an axis left nil
 // is still filled to the right length.
 func TestLookupTableLayers(t *testing.T) {
-	defer InstallCapturedTables(nil)
-	InstallCapturedTables(nil)
+	defer installCapturedTables(nil)
+	installCapturedTables(nil)
 
 	legKey := SampleKey{Part: "right_leg", Face: FaceFront, SrcW: 4, SrcH: 12, DstW: 5, DstH: 6}
 	tbl := lookupTable(legKey)
@@ -838,7 +953,7 @@ func TestLookupTableLayers(t *testing.T) {
 	}
 
 	// A capture of one axis only: the other axis must still be generated.
-	InstallCapturedTables(map[SampleKey]SampleTable{
+	installCapturedTables(map[SampleKey]SampleTable{
 		legKey: {Rows: []int{0, 0, 0, 0, 0, 0}},
 	})
 	tbl = lookupTable(legKey)
@@ -956,7 +1071,7 @@ func TestRenderTopRowTier(t *testing.T) {
 		want uint8
 	}{
 		// The darkened row: the 0.780 tier, i.e. 199 of 255, across the whole
-		// body block. (ao.log shows the same band as 78 because it prints the
+		// body block. (the ao capture shows the same band as 78 because it prints the
 		// multiplier as a percentage.)
 		{"dark row at near arm", 5, 16, 199},
 		{"dark row at torso", 12, 16, 199},
@@ -984,7 +1099,7 @@ func TestRenderTopRowTier(t *testing.T) {
 	for _, c := range cases {
 		got := renderAt(t, out, c.x, c.y)
 		if got[0] != c.want {
-			t.Errorf("%s at (%d,%d) = %d, want %d (ao.log)", c.name, c.x, c.y, got[0], c.want)
+			t.Errorf("%s at (%d,%d) = %d, want %d (ao capture)", c.name, c.x, c.y, got[0], c.want)
 		}
 	}
 }

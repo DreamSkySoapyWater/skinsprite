@@ -673,8 +673,8 @@ func TestConvertOversizedBody(t *testing.T) {
 	// A skin part over the cap. This is rejected by the per-part io.LimitReader.
 	tooBig := bytes.Repeat([]byte{0x42}, int(limit)+1)
 	rec := postConvert(t, s, upload{skin: tooBig, options: `{}`})
-	if msg := assertErrorEnvelope(t, rec, http.StatusBadRequest); msg != wantMsg(t, rec, keyTooLarge) {
-		t.Errorf("per-part cap: error = %q, want %q", msg, wantMsg(t, rec, keyTooLarge))
+	if msg := assertErrorEnvelope(t, rec, http.StatusBadRequest); msg != s.resolveErrorText(i18n.DefaultLang, keyTooLarge) {
+		t.Errorf("per-part cap: error = %q, want %q", msg, s.resolveErrorText(i18n.DefaultLang, keyTooLarge))
 	}
 
 	// The whole body over the cap with a declared Content-Length: rejected
@@ -685,8 +685,8 @@ func TestConvertOversizedBody(t *testing.T) {
 	req.Header.Set("Content-Type", ct)
 	rec = httptest.NewRecorder()
 	s.ServeHTTP(rec, req)
-	if msg := assertErrorEnvelope(t, rec, http.StatusBadRequest); msg != wantMsg(t, rec, keyTooLarge) {
-		t.Errorf("body cap: error = %q, want %q", msg, wantMsg(t, rec, keyTooLarge))
+	if msg := assertErrorEnvelope(t, rec, http.StatusBadRequest); msg != s.resolveErrorText(i18n.DefaultLang, keyTooLarge) {
+		t.Errorf("body cap: error = %q, want %q", msg, s.resolveErrorText(i18n.DefaultLang, keyTooLarge))
 	}
 
 	// The same oversize with no Content-Length (chunked), so only MaxBytesReader
@@ -726,8 +726,8 @@ func TestConvertOversizedBody(t *testing.T) {
 	req.ContentLength = -1
 	rec = httptest.NewRecorder()
 	s.ServeHTTP(rec, req)
-	if msg := assertErrorEnvelope(t, rec, http.StatusBadRequest); msg != wantMsg(t, rec, keyTooLarge) {
-		t.Errorf("chunked body cap: error = %q, want %q", msg, wantMsg(t, rec, keyTooLarge))
+	if msg := assertErrorEnvelope(t, rec, http.StatusBadRequest); msg != s.resolveErrorText(i18n.DefaultLang, keyTooLarge) {
+		t.Errorf("chunked body cap: error = %q, want %q", msg, s.resolveErrorText(i18n.DefaultLang, keyTooLarge))
 	}
 }
 
@@ -778,6 +778,15 @@ func TestConvertInvalidOptions(t *testing.T) {
 		"json array":             `["standing"]`,
 		"trailing data":          `{"pose":"standing"}{"pose":"crouching"}`,
 		"wrong type for outline": `{"outline":"two"}`,
+		// outlineColor is exactly "#rrggbb" on the wire; every other spelling
+		// the brief enumerated must be a badOptions rejection.
+		"outlineColor missing hash":  `{"outlineColor":"ff0000"}`,
+		"outlineColor 3-digit":       `{"outlineColor":"#f00"}`,
+		"outlineColor 8-digit alpha": `{"outlineColor":"#ff0000ff"}`,
+		"outlineColor 7 digits":      `{"outlineColor":"#ff00000"}`,
+		"outlineColor non-hex":       `{"outlineColor":"#gg0000"}`,
+		"outlineColor empty":         `{"outlineColor":""}`,
+		"outlineColor wrong type":    `{"outlineColor":16711680}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			rec := postConvert(t, s, upload{skin: skinPNG, options: opts})
@@ -812,13 +821,75 @@ func TestConvertAcceptsEveryLegalOptionValue(t *testing.T) {
 		"background circle":      `{"background":{"mode":"circle","color":"#123456"}}`,
 		"background solid":       `{"background":{"mode":"solid"}}`,
 		"background transparent": `{"background":{"mode":"transparent"}}`,
+		"outlineColor lowercase": `{"outline":1,"outlineColor":"#ff0000"}`,
+		"outlineColor uppercase": `{"outline":1,"outlineColor":"#FF0000"}`,
 		"all at once": `{"model":"slim","view":"left","pose":"crouching","hatLayer":"flat",` +
-			`"outline":1,"shading":50,"background":{"mode":"circle"}}`,
+			`"outline":1,"shading":50,"outlineColor":"#123abc","background":{"mode":"circle"}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			rec := postConvert(t, s, upload{skin: skinPNG, options: opts})
 			decodeSuccess(t, rec)
 		})
+	}
+}
+
+// -----------------------------------------------------------------------------
+// 4b. Configurable outline colour
+// -----------------------------------------------------------------------------
+
+// convertBody runs one conversion and returns the raw response body and ETag.
+func convertBody(t *testing.T, s *Server, skinPNG []byte, options string) (body []byte, etag string) {
+	t.Helper()
+	rec := postConvert(t, s, upload{skin: skinPNG, options: options})
+	decodeSuccess(t, rec)
+	return rec.Body.Bytes(), rec.Header().Get("ETag")
+}
+
+// TestConvertOutlineColorChangesTheSprite pins the end-to-end effect: with
+// outline=1 a red outline must change the response bytes against the default,
+// and the explicit measured default "#121114" must reproduce the default
+// response byte for byte.
+func TestConvertOutlineColorChangesTheSprite(t *testing.T) {
+	s := New(Config{})
+	skinPNG := encodePNGBytes(t, syntheticSkin(64, false))
+
+	plain, _ := convertBody(t, s, skinPNG, `{"outline":1}`)
+	red, _ := convertBody(t, s, skinPNG, `{"outline":1,"outlineColor":"#ff0000"}`)
+	if bytes.Equal(plain, red) {
+		t.Error("outlineColor=#ff0000 produced the same response bytes as the default colour")
+	}
+
+	// The measured default, spelled explicitly, is the unset behaviour: same
+	// body, not merely the same sprite.
+	explicit, _ := convertBody(t, s, skinPNG, `{"outline":1,"outlineColor":"#121114"}`)
+	if !bytes.Equal(plain, explicit) {
+		t.Error("outlineColor=#121114 differs from the unset default")
+	}
+}
+
+// TestConvertOutlineColorETags pins the cache key: two different colours get
+// different ETags, the same colour in either case gets the same tag, and the
+// colour participates in the tag even when outline=0 (the colour is part of the
+// request, not of the pixels).
+func TestConvertOutlineColorETags(t *testing.T) {
+	s := New(Config{})
+	skinPNG := encodePNGBytes(t, syntheticSkin(64, false))
+
+	_, redTag := convertBody(t, s, skinPNG, `{"outline":1,"outlineColor":"#ff0000"}`)
+	_, blueTag := convertBody(t, s, skinPNG, `{"outline":1,"outlineColor":"#0000ff"}`)
+	if redTag == "" || blueTag == "" {
+		t.Fatal("missing ETag")
+	}
+	if redTag == blueTag {
+		t.Error("two different outline colours produced the same ETag")
+	}
+	_, redUpperTag := convertBody(t, s, skinPNG, `{"outline":1,"outlineColor":"#FF0000"}`)
+	if redUpperTag != redTag {
+		t.Errorf("case-only colour difference changed the ETag: %q vs %q", redUpperTag, redTag)
+	}
+	_, unsetTag := convertBody(t, s, skinPNG, `{"outline":1}`)
+	if unsetTag == redTag {
+		t.Error("set and unset outlineColor produced the same ETag")
 	}
 }
 
@@ -947,9 +1018,12 @@ func TestETagMatches(t *testing.T) {
 		`"other"`:         false,
 		`"other", ` + tag: true,
 		`W/` + tag:        true,
-		"*":               true,
-		" * ":             true,
-		`"abc1234"`:       false,
+		// "*" deliberately never matches: on this body-keyed endpoint it would
+		// certify a representation the request never produced, and it is the one
+		// value that would survive an etagVersion bump (see etagMatches).
+		"*":         false,
+		" * ":       false,
+		`"abc1234"`: false,
 		// Separator-heavy forms the in-place scanner must handle.
 		`,,` + tag:              true,
 		`, , ` + tag + ` ,`:     true,
@@ -997,10 +1071,9 @@ func TestETagMatchesLargeHeaderDoesNotAllocate(t *testing.T) {
 
 // TestConvertPreconditionDoesNotSkipValidation pins the ordering fix: the
 // 304 short-circuit runs only after the body has been proven convertible.
-// `If-None-Match: *` is a legal RFC 9110 value that matches any representation,
-// so honouring it before DecodeSkin made the endpoint answer 304 (success, empty
-// body) for bodies it otherwise rejects with 400 - a client that always sends
-// "*" could never learn its upload was invalid.
+// Garbage bodies must be rejected as 400 whatever If-None-Match says; "*" in
+// particular is refused by design (etagMatches), so the valid-skin case below
+// asserts a 200 WITH a fresh ETag rather than a 304.
 func TestConvertPreconditionDoesNotSkipValidation(t *testing.T) {
 	s := New(Config{})
 
@@ -1015,7 +1088,7 @@ func TestConvertPreconditionDoesNotSkipValidation(t *testing.T) {
 			plain := postConvert(t, s, upload{skin: body, options: `{}`})
 			assertErrorEnvelope(t, plain, http.StatusBadRequest)
 
-			// With If-None-Match: * it must STILL be a 400, not a 304.
+			// With If-None-Match: * it must STILL be a 400, never a 304.
 			rec := postConvertWithHeader(t, s, upload{skin: body, options: `{}`},
 				"If-None-Match", "*")
 			if rec.Code == http.StatusNotModified {
@@ -1028,12 +1101,17 @@ func TestConvertPreconditionDoesNotSkipValidation(t *testing.T) {
 		})
 	}
 
-	// And the legitimate case still works: a valid skin with If-None-Match:* is
-	// a 304, because it demonstrably has a representation.
+	// A valid skin with If-None-Match: * is NOT a 304: "*" names no
+	// representation this request produced, so the server renders normally and
+	// hands back the real sprite with its real tag. Honoring "*" would let a
+	// client keep stale pixels across an etagVersion bump.
 	valid := encodePNGBytes(t, syntheticSkin(64, false))
 	rec := postConvertWithHeader(t, s, upload{skin: valid, options: `{}`}, "If-None-Match", "*")
-	if rec.Code != http.StatusNotModified {
-		t.Errorf("valid skin + If-None-Match:* = %d, want 304", rec.Code)
+	if rec.Code != http.StatusOK {
+		t.Errorf("valid skin + If-None-Match:* = %d, want 200 (\"*\" must not match)", rec.Code)
+	}
+	if rec.Header().Get("ETag") == "" {
+		t.Error("200 response with If-None-Match:* carries no ETag")
 	}
 }
 
@@ -1070,6 +1148,14 @@ func TestCanonicalOptionsIgnoresUnsetVersusDefault(t *testing.T) {
 	}
 	if canonicalOptions(skin.Options{Shading: 7}) == unset {
 		t.Error("canonicalOptions ignores shading")
+	}
+	if canonicalOptions(skin.Options{OutlineColor: "#ff0000"}) == unset {
+		t.Error("canonicalOptions ignores outlineColor")
+	}
+	// The colour is canonicalised to lowercase, so a case-only difference
+	// revalidates against the same tag.
+	if canonicalOptions(skin.Options{OutlineColor: "#FF0000"}) != canonicalOptions(skin.Options{OutlineColor: "#ff0000"}) {
+		t.Error("canonicalOptions does not lowercase outlineColor")
 	}
 }
 

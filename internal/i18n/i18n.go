@@ -69,7 +69,8 @@ type Set map[Lang]Catalogue
 //
 // Logo selection has two independent sources because both are useful: a URL
 // needs no file management, while a file works on an air-gapped host. The
-// resolution order is documented on Resolve.
+// resolution order (file beats URL, set in LoadBrand) is documented on
+// LoadBrand.
 type Brand struct {
 	// Title replaces ui.title's default when non-empty.
 	Title string `json:"title,omitempty"`
@@ -90,11 +91,6 @@ type Brand struct {
 	// that may point at something stale.
 	Logo    string `json:"-"`
 	Favicon string `json:"-"`
-}
-
-// resolveBrand picks the effective logo and favicon.
-func (b Brand) resolve() Brand {
-	return b
 }
 
 // brandFile is the on-disk shape of brand.json.
@@ -231,7 +227,7 @@ func mimeFor(name string) string {
 	return "application/octet-stream"
 }
 
-// keysOf is used by the tests and by the merge check to compare catalogues.
+// keysOf is used by the tests to compare catalogues key by key.
 func keysOf(c Catalogue) []string {
 	out := make([]string, 0, len(c))
 	for k := range c {

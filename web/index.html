@@ -19,30 +19,64 @@ main{display:flex;flex-direction:column;gap:14px;max-width:640px;margin:0 auto}
    the visitor had not reached yet. */
 .panel{background:var(--c);border:1px solid var(--l);border-radius:12px;padding:14px}
 h2{font-size:11px;color:var(--m);font-weight:650;margin:0 0 10px}
-.f{display:block;margin:0 0 10px}.f>b{display:block;color:var(--m);margin-bottom:4px}
+.f{display:block;margin:0 0 10px;min-width:0}.f>b{display:block;color:var(--m);margin-bottom:4px}
 select,button{font:inherit;color:inherit;background:var(--c);border:1px solid var(--l)}
 select{width:100%;border-radius:7px;padding:6px 8px}
 /* Colour picker.
    The native <input type=color> popup is a system control: its chrome, swatches
    and even its dark-mode behaviour are outside CSS, so it can never match these
    panels. This is a small custom picker instead. The hidden input keeps the
-   same id/`.value`/`.disabled` contract the rest of the script already reads, so
+   same id/.value/.disabled contract the rest of the script already reads, so
    nothing downstream changes. */
-.cwrap{position:relative}
+.cwrap{position:relative;display:block}
 .ctrigger{
 display:flex;align-items:center;gap:8px;width:100%;height:34px;padding:2px 8px 2px 2px;
 border:1px solid var(--l);border-radius:7px;background:var(--c);cursor:pointer;text-align:left;
 }
 .ctrigger:disabled{opacity:.45;cursor:not-allowed}
+/* A caret marks every control that opens something: without it the colour
+   field read as plain text and nobody clicked it. It is a separate span, not
+   ::after content: CSS generated text participates in the accessible-name
+   computation, so a ::after caret made every screen reader announce a
+   "black down-pointing small triangle" as part of each control's name. */
+.caret{margin-left:auto;flex:none;font-size:10px;color:var(--m);pointer-events:none}
 .cswatch{width:26px;height:26px;border-radius:5px;border:1px solid var(--l);flex:none}
 .cval{font-variant-numeric:tabular-nums;font-size:12px;color:var(--m);text-transform:uppercase}
+/* Slide out of the trigger instead of popping in. Opacity+transform+visibility
+   on a class, not @keyframes: a transition reverses from wherever it is, so a
+   quick open-then-close never snaps. pointer-events cuts interaction the
+   instant it closes; the delayed visibility is what drops it from the tab
+   order once the fade is over. */
 .cpop{
 position:absolute;z-index:20;top:calc(100% + 6px);left:0;width:214px;padding:11px;
 border:1px solid var(--l);border-radius:10px;background:var(--c);
 box-shadow:0 8px 24px rgba(0,0,0,.28);
+opacity:0;visibility:hidden;pointer-events:none;transform:translateY(-4px);
+transition:opacity .1s ease,transform .1s ease,visibility 0s linear .1s;
 }
-.cpop[hidden]{display:none}
-.cpop.up{top:auto;bottom:calc(100% + 6px)}
+.cpop.open{opacity:1;visibility:visible;pointer-events:auto;transform:none;transition:opacity .13s ease,transform .13s ease,visibility 0s}
+.cpop.up{top:auto;bottom:calc(100% + 6px);transform:translateY(4px)}
+.cpop.up.open{transform:none}
+/* Custom dropdown. Same geometry as the palette, so the two read as one family
+   of controls; the list is rebuilt from the native select's options on open. */
+.dwrap{position:relative;display:block}
+.dtrigger{display:flex;align-items:center;gap:8px;width:100%;height:34px;padding:0 8px;border:1px solid var(--l);border-radius:7px;background:var(--c);cursor:pointer;text-align:left}
+.dtrigger:disabled{opacity:.45;cursor:not-allowed}
+.dtrigger>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dlist{
+position:absolute;z-index:20;top:calc(100% + 6px);left:0;right:0;max-height:236px;overflow:auto;
+padding:4px;border:1px solid var(--l);border-radius:9px;background:var(--c);
+box-shadow:0 8px 24px rgba(0,0,0,.28);
+opacity:0;visibility:hidden;pointer-events:none;transform:translateY(-4px);
+transition:opacity .1s ease,transform .1s ease,visibility 0s linear .1s;
+}
+.dlist.open{opacity:1;visibility:visible;pointer-events:auto;transform:none;transition:opacity .13s ease,transform .13s ease,visibility 0s}
+.dlist.up{top:auto;bottom:calc(100% + 6px);transform:translateY(4px)}
+.dlist.up.open{transform:none}
+.dlist [role=option]{display:block;padding:7px 9px;border-radius:6px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* aria-selected is the current value; .cur (declared after the hover block) is
+   the keyboard cursor. */
+.dlist [role=option][aria-selected=true]{color:var(--a);font-weight:650}
 .cgrid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-bottom:10px}
 .cgrid button{
 width:100%;aspect-ratio:1;border-radius:6px;border:1px solid rgba(128,128,128,.35);
@@ -98,12 +132,18 @@ button:disabled{opacity:.45;cursor:default}
 #out{display:block;width:100%;height:auto;max-width:360px;margin:0 auto;image-rendering:pixelated;background:#fff repeating-conic-gradient(#ccc 0 25%,#fff 0 50%) 0 0/16px 16px}
 #save{width:100%;margin-top:10px}
 .err{margin:10px 0 0;padding:8px 10px;border-radius:8px;background:var(--eb);color:var(--e);border:1px solid currentColor;word-break:break-word}
-/* Reserve the error row so showing it never shifts the panels below. min-height
-   is the collapsed height of the two-line message at 12px. */
-.errow{height:104px;display:flex;flex-direction:column;justify-content:flex-start}
+/* Reserve the error row so showing it never shifts the panels below.
+   min-height, not height: a translated custom hint (a documented -i18n-dir
+   feature) can wrap past two lines, and a fixed height paints it over the
+   panel edge instead of growing with the content. */
+.errow{min-height:104px;display:flex;flex-direction:column;justify-content:flex-start}
 .errow .hint{margin:0}
 .errow .err{margin-top:8px}
-.errow .err span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* The message wraps to two lines instead of one ellipsised line: the only way
+   to read a long server message used to be the title tooltip, which does not
+   exist on touch devices. The box above still reserves the collapsed height,
+   so nothing shifts when a short message shows. */
+.errow .err span{display:block}
 .err b{display:block;font-size:11px;letter-spacing:.06em;opacity:.8}
 
 /* A visible focus ring everywhere: the default outline is invisible against the
@@ -121,6 +161,11 @@ button:disabled{opacity:.45;cursor:default}
 .pose canvas{width:100%;max-width:56px;height:auto;image-rendering:pixelated;display:block}
 .pose.busy .pv{opacity:.55;animation:breathe 1.6s ease-in-out infinite}
 @keyframes breathe{0%,100%{opacity:.55}50%{opacity:.32}}
+/* .stale: the thumbnails were rendered with options that no longer match the
+   main preview (an option changed without a grid refill). Dimmed, and the
+   tooltip names the state; refilled on the next idle window or interaction. */
+.pose.stale{opacity:.45}
+.pose.stale .nm::after{content:" *"}
 .pose .pv{aspect-ratio:1;display:flex;align-items:center;justify-content:center;width:100%}
 .pose .nm{font-size:9px;letter-spacing:.02em}
 @keyframes spin{to{transform:rotate(360deg)}}
@@ -163,8 +208,12 @@ to{opacity:0;transform:translateY(170%)}
 .stage .veil .sp{animation:none;opacity:.7}
 .pose.busy .pv{animation:none;opacity:.45}
 .stage.land::before{animation:none}
-button,.ctrigger{transition:none}
-button:not(:disabled):active,.ctrigger:not(:disabled):active{transform:none;box-shadow:none}
+/* The popovers open and close instantly rather than sliding; the colour press
+   stays, because a tint is not motion. The .open selectors repeat the closed
+   ones because their transition declaration is more specific. */
+.cpop,.dlist,.cpop.open,.dlist.open{transition:none}
+input[type=range]:active::-webkit-slider-thumb{transform:none}
+input[type=range]:active::-moz-range-thumb{transform:none}
 }
 
 /* Gate the page on the catalogue request so one language never flashes into
@@ -178,28 +227,43 @@ body.i18n-pending{visibility:hidden}
 .langbar .lang[aria-pressed=true]{opacity:1;border-color:var(--a);color:var(--a);font-weight:650}
 /* Operator logo sits beside the wordmark; hidden until one is configured. */
 #logo{height:34px;width:auto;max-width:180px;object-fit:contain}
+/* min-width:0 lets a grid cell shrink: without it, min-content sizing means a
+   long option label (a translated value in a custom catalogue) forces its
+   track wide, crushes the sibling column, and the trigger's ellipsis never
+   engages. */
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.grid2>.f{min-width:0}
 @media(max-width:520px){.grid2{grid-template-columns:1fr}}
 .panel h2{margin-bottom:10px}
 
 /* Hover styles are gated on a real pointer: on a touch screen a :hover rule
    latches after a tap and the control stays lit until something else is tapped.
    .over and :focus-within are separate and intentionally ungated - dragging and
-   keyboard focus are not hover. */
+   keyboard focus are not hover.
+   Every color-mix declaration is preceded by a plain fallback: an unsupported
+   color-mix declaration is DROPPED, and without a fallback the keyboard cursor
+   row of the dropdowns had no visual feedback at all on pre-2023 engines. */
 @media (hover:hover) and (pointer:fine){
 button:hover:not(:disabled){border-color:var(--a)}
 .ctrigger:hover:not(:disabled){border-color:var(--a)}
+.dtrigger:hover:not(:disabled){border-color:var(--a)}
 .cgrid button:hover{border-color:var(--a)}
+.dlist [role=option]:hover{background:rgba(127,127,127,.14);background:color-mix(in srgb,var(--a) 12%,var(--c))}
 .pose:hover{border-color:var(--a)}
 .drop:hover{border-color:var(--a);color:var(--a)}
 }
-/* Press depth: instant on contact, eased on release. The asymmetry is what
-   makes a click feel like contact rather than a CSS transition. */
-button:not(:disabled):active,.ctrigger:not(:disabled):active{
-transform:translateY(1px);box-shadow:inset 0 1px 2px rgba(0,0,0,.25);
-transition-duration:0s;
+/* The keyboard cursor row stays above the hover tint on every pointer type:
+   equal specificity means the later rule wins, so this one follows :hover. */
+.dlist [role=option].cur{background:rgba(127,127,127,.20);background:color-mix(in srgb,var(--a) 16%,var(--c))}
+/* Press feedback is colour, not depth: a 1px drop plus inset shadow read as a
+   jarring snap. Tint in quickly on contact (70ms) and fade out slower (180ms)
+   so a click feels acknowledged without anything moving. */
+button:not(:disabled):active,.ctrigger:not(:disabled):active,.dtrigger:not(:disabled):active{
+background:rgba(127,127,127,.14);background:color-mix(in srgb,var(--a) 12%,var(--c));
+transition-duration:.07s;
 }
-button,.ctrigger{transition:transform .12s ease,box-shadow .12s ease,border-color .12s ease}
+.primary:not(:disabled):active{background:rgba(0,0,0,.55);background:color-mix(in srgb,var(--a) 88%,#000)}
+button,.ctrigger,.dtrigger{transition:background-color .18s ease,border-color .12s ease}
 </style>
 </head>
 <body class="i18n-pending">
@@ -238,29 +302,69 @@ button,.ctrigger{transition:transform .12s ease,box-shadow .12s ease,border-colo
 </section>
 <section class="panel" id="ctl">
 <h2 data-i18n="sec.options">設定</h2>
-<!-- Values are the wire enums verbatim; the API accepts only these spellings. -->
+<!-- Values are the wire enums verbatim; the API accepts only these spellings.
+     Each field pairs a visible custom trigger with the native control kept as a
+     hidden value holder (class sr), exactly like the pose grid: the script's
+     delegated change handler and every $("id").value read keep working. -->
 <div class="grid2">
 <!-- The value stays the wire enum the API accepts; only the visible label is
      translated. Keeping the two separate is what lets the catalogue describe
      "front-facing" in Chinese while the request still says "right". -->
-<label class="f"><b data-i18n="opt.model">モデル</b><select id="model"><option value="auto" data-i18n="opt.modelAuto">auto（自動判定）</option><option value="wide" data-i18n="opt.modelWide">wide</option><option value="slim" data-i18n="opt.modelSlim">slim</option></select></label>
-<label class="f"><b data-i18n="opt.view">向き</b><select id="view"><option value="right" data-i18n="opt.viewRight">right</option><option value="left" data-i18n="opt.viewLeft">left</option></select></label>
-<label class="f"><b data-i18n="opt.hatLayer">帽子レイヤー</b><select id="hatLayer"><option value="outer" data-i18n="opt.hatOuter">outer</option><option value="flat" data-i18n="opt.hatFlat">flat</option><option value="off" data-i18n="opt.hatOff">off</option></select></label>
-<label class="f"><b data-i18n="opt.background">背景</b><select id="bg"><option value="transparent" data-i18n="opt.bgTransparent">transparent</option><option value="circle" data-i18n="opt.bgCircle">circle</option><option value="solid" data-i18n="opt.bgSolid">solid</option></select></label>
-<label class="f"><b data-i18n="opt.bgColor">背景色</b><span class="cwrap">
+<div class="f"><b id="lbl-model" data-i18n="opt.model">モデル</b><div class="dwrap">
+<select id="model" class="sr" tabindex="-1" aria-hidden="true"><option value="auto" data-i18n="opt.modelAuto">auto（自動判定）</option><option value="wide" data-i18n="opt.modelWide">wide</option><option value="slim" data-i18n="opt.modelSlim">slim</option></select>
+<button type="button" class="dtrigger" id="modelT" aria-haspopup="listbox" aria-expanded="false" aria-controls="modelL" role="combobox" aria-labelledby="lbl-model modelT"><span id="modelV"></span><span class="caret" aria-hidden="true">▾</span></button>
+<span class="dlist" id="modelL" role="listbox" tabindex="-1" aria-labelledby="lbl-model"></span>
+</div></div>
+<div class="f"><b id="lbl-view" data-i18n="opt.view">向き</b><div class="dwrap">
+<select id="view" class="sr" tabindex="-1" aria-hidden="true"><option value="right" data-i18n="opt.viewRight">右向き</option><option value="left" data-i18n="opt.viewLeft">左向き</option></select>
+<button type="button" class="dtrigger" id="viewT" aria-haspopup="listbox" aria-expanded="false" aria-controls="viewL" role="combobox" aria-labelledby="lbl-view viewT"><span id="viewV"></span><span class="caret" aria-hidden="true">▾</span></button>
+<span class="dlist" id="viewL" role="listbox" tabindex="-1" aria-labelledby="lbl-view"></span>
+</div></div>
+<div class="f"><b id="lbl-hatLayer" data-i18n="opt.hatLayer">帽子レイヤー</b><div class="dwrap">
+<select id="hatLayer" class="sr" tabindex="-1" aria-hidden="true"><option value="outer" data-i18n="opt.hatOuter">外側</option><option value="flat" data-i18n="opt.hatFlat">同じ大きさ</option><option value="off" data-i18n="opt.hatOff">表示しない</option></select>
+<button type="button" class="dtrigger" id="hatLayerT" aria-haspopup="listbox" aria-expanded="false" aria-controls="hatLayerL" role="combobox" aria-labelledby="lbl-hatLayer hatLayerT"><span id="hatLayerV"></span><span class="caret" aria-hidden="true">▾</span></button>
+<span class="dlist" id="hatLayerL" role="listbox" tabindex="-1" aria-labelledby="lbl-hatLayer"></span>
+</div></div>
+<div class="f"><b id="lbl-bg" data-i18n="opt.background">背景</b><div class="dwrap">
+<select id="bg" class="sr" tabindex="-1" aria-hidden="true"><option value="transparent" data-i18n="opt.bgTransparent">透明</option><option value="circle" data-i18n="opt.bgCircle">円形</option><option value="solid" data-i18n="opt.bgSolid">単色</option></select>
+<button type="button" class="dtrigger" id="bgT" aria-haspopup="listbox" aria-expanded="false" aria-controls="bgL" role="combobox" aria-labelledby="lbl-bg bgT"><span id="bgV"></span><span class="caret" aria-hidden="true">▾</span></button>
+<span class="dlist" id="bgL" role="listbox" tabindex="-1" aria-labelledby="lbl-bg"></span>
+</div></div>
+<!-- Not a <label>: a label forwards clicks on its text to the first labelable
+     descendant - here the hidden colour input - which popped the OS colour
+     dialog when the visitor clicked the caption. The caption is tied to the
+     trigger through aria-labelledby instead. -->
+<div class="f"><b id="lbl-bgColor" data-i18n="opt.bgColor">背景色</b><div class="cwrap">
 <input type="color" id="bgColor" value="#ffffff" class="vh" tabindex="-1" aria-hidden="true">
-<button type="button" class="ctrigger" id="cTrigger" aria-haspopup="dialog" aria-expanded="false">
-<span class="cswatch" id="cSwatch"></span><span class="cval" id="cVal">#FFFFFF</span>
+<button type="button" class="ctrigger" id="cTrigger" aria-haspopup="dialog" aria-expanded="false" aria-labelledby="lbl-bgColor cTrigger">
+<span class="cswatch" id="cSwatch"></span><span class="cval" id="cVal">#FFFFFF</span><span class="caret" aria-hidden="true">▾</span>
 </button>
-<div class="cpop" id="cPop" role="dialog" aria-label="Colour" hidden>
+<div class="cpop" id="cPop" role="dialog" aria-labelledby="lbl-bgColor">
 <div class="cgrid" id="cGrid"></div>
 <div class="crow">
-<button type="button" class="ceye" id="cEye" aria-label="Pick with the system picker"></button>
-<input type="text" id="cHex" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Hex colour">
+<button type="button" class="ceye" id="cEye" data-i18n-aria="opt.pickSystem" aria-label="システムのカラーピッカーを使う"></button>
+<input type="text" id="cHex" maxlength="7" spellcheck="false" autocomplete="off" data-i18n-aria="opt.hex" aria-label="16進カラーコード">
 </div>
 </div>
-</span></label>
-<label class="f"><b data-i18n="opt.outline">輪郭線</b><select id="outline"><option>0</option><option>1</option><option>2</option></select></label>
+</div></div>
+<div class="f"><b id="lbl-outline" data-i18n="opt.outline">輪郭線</b><div class="dwrap">
+<select id="outline" class="sr" tabindex="-1" aria-hidden="true"><option>0</option><option>1</option><option>2</option></select>
+<button type="button" class="dtrigger" id="outlineT" aria-haspopup="listbox" aria-expanded="false" aria-controls="outlineL" role="combobox" aria-labelledby="lbl-outline outlineT"><span id="outlineV"></span><span class="caret" aria-hidden="true">▾</span></button>
+<span class="dlist" id="outlineL" role="listbox" tabindex="-1" aria-labelledby="lbl-outline"></span>
+</div></div>
+<div class="f"><b id="lbl-outlineColor" data-i18n="opt.outlineColor">輪郭線の色</b><div class="cwrap">
+<input type="color" id="olColor" value="#121114" class="vh" tabindex="-1" aria-hidden="true">
+<button type="button" class="ctrigger" id="olTrigger" aria-haspopup="dialog" aria-expanded="false" aria-labelledby="lbl-outlineColor olTrigger">
+<span class="cswatch" id="olSwatch"></span><span class="cval" id="olVal">#121114</span><span class="caret" aria-hidden="true">▾</span>
+</button>
+<div class="cpop" id="olPop" role="dialog" aria-labelledby="lbl-outlineColor">
+<div class="cgrid" id="olGrid"></div>
+<div class="crow">
+<button type="button" class="ceye" id="olEye" data-i18n-aria="opt.pickSystem" aria-label="システムのカラーピッカーを使う"></button>
+<input type="text" id="olHex" maxlength="7" spellcheck="false" autocomplete="off" data-i18n-aria="opt.hex" aria-label="16進カラーコード">
+</div>
+</div>
+</div></div>
 </div>
 <label class="f"><b data-i18n="opt.shading">陰影 (AO)</b><span class="row"><input type="range" id="shading" min="0" max="100" value="0" aria-describedby="shOut"><output id="shOut">0</output></span></label>
 <button type="button" class="primary" id="convert" data-i18n="btn.retry" hidden>再試行</button>
@@ -281,27 +385,33 @@ var LANGNAME={"zh":"中文","zh-TW":"繁體","en":"EN","ja":"日本語"};
 function $(s){return document.getElementById(s);}
 function t(key){return L[key]||key;}
 function fmt(s,o){return s.replace(/\{(\w+)\}/g,function(_,k){return o[k]==null?"":o[k];});}
-function fail(m){
-/* Degrade honestly: drop the stale sprite, so neither the canvas nor the save
-   button pretends to show the result of the change that failed. */
-/* Bumping seq is what makes the failure final. show() only accepts a decode
-   whose g still equals seq, so a frame that was already in flight when this
-   error arrived must not be allowed to paint over it. take() rejects a bad file
-   synchronously, so without this a valid conversion started a moment earlier
-   lands on the next task and quietly replaces the error the visitor is reading. */
+/* fail(m, canConvert): canConvert decides what "retry" means. A conversion or
+   network failure has a file on hand, so the button re-runs convert(). A
+   take() rejection (not a PNG, too large) has NO file - convert() would
+   return on its first line and the button would be a dead key, which is
+   exactly what shipped once. There the retry action is opening the file
+   picker instead.
+   Both kinds degrade honestly first: drop the stale sprite, so neither the
+   canvas nor the save button pretends to show the result of the change that
+   failed. Bumping seq is what makes the failure final. show() only accepts a
+   decode whose g still equals seq, so a frame that was already in flight when
+   this error arrived must not be allowed to paint over it. take() rejects a
+   bad file synchronously, so without this a valid conversion started a moment
+   earlier lands on the next task and quietly replaces the error the visitor
+   is reading. */
+function fail(m,canConvert){
 seq++;sw=0;land(0);painted=0;
 res=null;$("save").disabled=true;$("meta").textContent="";
 $("out").getContext("2d").clearRect(0,0,O,O);
 $("errText").textContent=m;$("errText").title=m;$("err").hidden=false;
-/* Every option change converts automatically, so a convert button would be
-   dead weight - except here. After a failure the visitor has no way to retry
-   without touching a control, so the button appears only in this state. */
-showRetry(true);
+showRetry(true,canConvert===true);
 }
-/* The retry button is the old Convert button: shown on failure, hidden once a
-   conversion succeeds. */
-function showRetry(on){
-$("convert").hidden=!on;
+/* showRetry(on, canConvert): canConvert picks the button's action, and the
+   busy label is shared by both. */
+function showRetry(on,canConvert){
+var b=$("convert");
+b.hidden=!on;
+b.dataset.canConvert=canConvert?"1":"";
 }
 /* One place that turns the preview's loading state on and off, so the button
    and the canvas veil can never disagree.
@@ -314,8 +424,8 @@ $("convert").textContent=on?t("btn.busy"):t("btn.retry");
 $("stage").classList.toggle("busy",on);
 }
 /* One class on the stage and nothing else: no timer, no canvas state. Removing
-   then re-adding it restarts the animation, and `void offsetWidth` is the reflow
-   that makes the restart take effect. */
+   then re-adding it restarts the animation, and forcing a reflow with
+   offsetWidth is what makes the restart take effect. */
 function land(on){
 var st=$("stage");
 st.classList.remove("land");
@@ -325,28 +435,52 @@ st.classList.add("land");
 }
 /* Take the class back off when the run ends. Leaving it was harmless while the
    animation is idle, but the one path that re-matches it is the OS switching
-   reduced-motion OFF at runtime: the rule that says `animation:none` stops
+   reduced-motion OFF at runtime: the rule that turns the animation off stops
    applying and the sweep would replay over a frame that did not change. */
 $("stage").addEventListener("animationend",function(e){
 if(e.animationName==="sweep")$("stage").classList.remove("land");
 });
 /* Replace every data-i18n node, the title, and the language switcher. */
+/* Human-readable byte limit for the {max} placeholder: 1048576 -> "1 MB". */
+function maxLabel(){
+if(MAX%(1024*1024)===0)return (MAX/1024/1024)+" MB";
+if(MAX%1024===0)return (MAX/1024)+" KiB";
+return MAX+" B";
+}
 function applyCatalogue(){
 /* Title and subtitle default to the catalogue and are overridden by the brand
    block afterwards; applying them here keeps a language switch correct even
-   when the operator configured no brand. */
-if(!brand.title)$("brandTitle").textContent=t("ui.title");
-if(!brand.subtitle)$("brandSubtitle").textContent=t("ui.subtitle");
+   when the operator configured no brand. The t(key)!==key guard keeps an
+   EMPTY catalogue (the catch path below) from overwriting the markup
+   fallback with the literal key - that is how a first visit with no /api/i18n
+   answer once rendered the title as "ui.title". */
+if(!brand.title&&t("ui.title")!=="ui.title")$("brandTitle").textContent=t("ui.title");
+if(!brand.subtitle&&t("ui.subtitle")!=="ui.subtitle")$("brandSubtitle").textContent=t("ui.subtitle");
 var nodes=document.querySelectorAll("[data-i18n]");
 for(n=0;n<nodes.length;n++){
 var k=nodes[n].getAttribute("data-i18n");
 var v=t(k);
-if(v!==k)nodes[n].textContent=v;
+/* {max} is the one placeholder whose value lives client-side (the server
+   reports the number, this page renders it), so substitute it here. */
+if(v!==k)nodes[n].textContent=fmt(v,{max:maxLabel()});
+}
+/* aria-labels localise through a parallel attribute: the value is screen-
+   reader-only, so it has no textContent to swap. */
+var arias=document.querySelectorAll("[data-i18n-aria]");
+for(n=0;n<arias.length;n++){
+var ka=arias[n].getAttribute("data-i18n-aria");
+var va=t(ka);
+if(va!==ka)arias[n].setAttribute("aria-label",va);
 }
 document.documentElement.lang=lang;
 $("convert").textContent=$("convert").disabled?t("btn.busy"):t("btn.retry");
 $("poseLbl").textContent=t("sec.pose");
+/* The nav's accessible name comes from the catalogue; the markup carries a
+   Japanese fallback. */
+$("langbar").setAttribute("aria-label",t("ui.langSwitch"));
 buildLangbar();
+syncDrops();
+syncPoseGrid();
 if(res)meta(res);
 }
 function buildLangbar(){
@@ -363,8 +497,11 @@ host.appendChild(b);
 })(LANGS[k]);
 }
 }
-/* Pick the language: explicit choice, then stored choice, then the browser's
-   preference resolved by this host's own Accept-Language handling. */
+/* Pick the language: explicit choice, then stored choice, then "" - which the
+   server resolves from Accept-Language on the bare /api/i18n route. The
+   empty string used to build "/api/i18n/" (a 404: no route matches an empty
+   segment), which silently killed the documented first-visit negotiation and
+   forced every new visitor onto Japanese. */
 function pickLang(){
 var q=null;
 try{q=new URLSearchParams(location.search).get("lang");}catch(e){}
@@ -375,20 +512,37 @@ return "";
 /* Fetch one catalogue and apply it. Resolves even on failure: a missing
    catalogue must not leave the page hidden behind the i18n gate. */
 function loadLang(code){
-var url="/api/i18n/"+encodeURIComponent(code||"");
-return fetch(url,{headers:{Accept:"application/json"}}).then(function(r){
+/* No stored choice means the NEGOTIATED route, not an empty segment: the
+   server resolves Accept-Language there with the same matcher its error
+   paths use. */
+var url=code?"/api/i18n/"+encodeURIComponent(code):"/api/i18n";
+/* The negotiated route reads THIS header. fetch() sends the browser's default
+   Accept-Language on its own, but naming navigator.languages explicitly keeps
+   the request honest when the page runs inside a webview that strips it. */
+var al="";try{al=(navigator.languages||[navigator.language]).join(",");}catch(e){}
+var hdrs={Accept:"application/json"};
+if(al&&!code)hdrs["Accept-Language"]=al;
+return fetch(url,{headers:hdrs}).then(function(r){
 if(!r.ok)throw new Error("HTTP "+r.status);
 return r.json();
 }).then(function(j){
 lang=j.lang||"ja";
 L=j.messages||{};
 if(j.languages&&j.languages.length)LANGS=j.languages;
+/* The size gate follows the SERVER, not a constant in this file: -max-upload
+   is an operator knob, and a page that hardcodes 1 MB makes a raised limit
+   unusable and a lowered limit a lie. The catalogue's drop.pick text still
+   says 1 MB when the server says 1 MiB - the two only diverge when the
+   operator changes the flag, and then the gate here is the one that bites. */
+if(j.maxUpload>0)MAX=j.maxUpload;
 applyBrand(j.brand||{});
 applyCatalogue();
 try{localStorage.setItem("sss.lang",lang);}catch(e){}
 }).catch(function(){
 /* No catalogue: keep the Japanese fallback already in the markup and reveal
-   the page anyway. L stays empty, so t() returns keys - visible, not blank. */
+   the page anyway. L stays empty, so t() returns keys - visible, not blank.
+   applyCatalogue's t(key)!==key guards keep those keys from overwriting the
+   markup text. */
 lang="ja";applyCatalogue();
 });
 }
@@ -450,7 +604,15 @@ im.src="data:image/png;base64,"+v.character.base64;
 }
 function busy(on){setBusy(on);}
 /* Build one button per pose. Each holds a small canvas that its own request
-   paints, so the visitor sees all six without switching the select. */
+   paints, so the visitor sees all six without switching a select.
+   The visible label and the aria-label come from the catalogue
+   (pose.<wire value>), not the raw wire enum: "both-legs-up" under a
+   thumbnail is a developer artifact, and the wire value stays in
+   data-pose exactly like the option dropdowns. */
+function poseLabel(pose){
+var v=t("pose."+pose);
+return v==="pose."+pose?pose:v;
+}
 function buildPoseGrid(){
 var host=$("poses");
 if(!host)return;
@@ -459,14 +621,24 @@ for(var k=0;k<POSES.length;k++){
 var b=document.createElement("button");
 b.type="button";b.className="pose";b.setAttribute("aria-pressed","false");
 b.setAttribute("data-pose",POSES[k]);
-b.setAttribute("aria-label",POSES[k]);
+b.setAttribute("aria-label",poseLabel(POSES[k]));
 var pv=document.createElement("span");pv.className="pv";
 var cv=document.createElement("canvas");cv.width=1;cv.height=1;pv.appendChild(cv);
-var nm=document.createElement("span");nm.className="nm";nm.textContent=POSES[k];
+var nm=document.createElement("span");nm.className="nm";nm.textContent=poseLabel(POSES[k]);
 b.appendChild(pv);b.appendChild(nm);
 host.appendChild(b);
 }
 syncPoseButtons();
+}
+/* Re-label the grid in the current language without rebuilding it: a rebuild
+   would blank every thumbnail that already has a frame. */
+function syncPoseGrid(){
+var btns=document.querySelectorAll(".pose");
+for(var k=0;k<btns.length;k++){
+var pose=btns[k].getAttribute("data-pose");
+btns[k].setAttribute("aria-label",poseLabel(pose));
+btns[k].querySelector(".nm").textContent=poseLabel(pose);
+}
 }
 /* aria-pressed is the selected-state signal for assistive tech; keep it in step
    with the hidden select that actually drives the request. */
@@ -485,7 +657,7 @@ try{blob=new File([f],name,{type:"image/png"});}catch(e){}
 fd.append("skin",blob,name);
 fd.append("options",JSON.stringify({
 model:$("model").value,view:$("view").value,pose:pose,
-hatLayer:$("hatLayer").value,outline:+$("outline").value,shading:+$("shading").value,
+hatLayer:$("hatLayer").value,outline:+$("outline").value,outlineColor:$("olColor").value,shading:+$("shading").value,
 background:{mode:$("bg").value,color:$("bgColor").value}}));
 /* Accept-Language is the language the visitor chose, not the browser's. The
    server resolves its error text with it, so leaving it to the browser made a
@@ -533,7 +705,7 @@ request(pose,function(r){
 btn.classList.remove("busy");
 if(!r||r.err||!r.value){
 cv.width=1;cv.height=1;cv.getContext("2d").clearRect(0,0,1,1);
-btn.setAttribute("aria-label",pose+" (failed)");
+btn.setAttribute("aria-label",poseLabel(pose)+" ("+t("err.gridFailed")+")");
 done();return;
 }
 var im=new Image();
@@ -542,10 +714,10 @@ cv.width=im.naturalWidth;cv.height=im.naturalHeight;
 var g2=cv.getContext("2d");
 g2.imageSmoothingEnabled=false;g2.clearRect(0,0,cv.width,cv.height);
 g2.drawImage(im,0,0);
-btn.setAttribute("aria-label",pose+" "+im.naturalWidth+"×"+im.naturalHeight);
+btn.setAttribute("aria-label",poseLabel(pose)+" "+im.naturalWidth+"×"+im.naturalHeight);
 done();
 };
-im.onerror=function(){btn.setAttribute("aria-label",pose+" (failed)");done();};
+im.onerror=function(){btn.setAttribute("aria-label",poseLabel(pose)+" ("+t("err.gridFailed")+")");done();};
 im.src="data:image/png;base64,"+r.value.character.base64;
 });
 });
@@ -553,13 +725,47 @@ im.src="data:image/png;base64,"+r.value.character.base64;
 }
 for(var s=0;s<LIMIT;s++)pump();
 }
-function convert(){
+/* Request budget: the pose grid re-runs all six uploads, which is worth it on
+   a first drop (the visitor is choosing) but wasteful on every option tweak -
+   five of the six thumbnails cannot have changed, and a pose click already
+   shows that pose big. So: fill() = all six (first drop, language switch is
+   not a convert), refreshMain() = the main preview only.
+   A grid whose options are stale is dimmed (.stale) and refills when the
+   visitor next touches it, on the next first-drop, or after 5 s of idle -
+   whichever comes first. */
+var gridStale=false,gridIdle=0;
+function markGridStale(){
+if(!f)return;
+gridStale=true;
+clearTimeout(gridIdle);
+gridIdle=setTimeout(refillGridIfStale,5000);
+var btns=document.querySelectorAll(".pose");
+for(var k=0;k<btns.length;k++)btns[k].classList.add("stale");
+}
+function refillGridIfStale(){
+clearTimeout(gridIdle);
+if(!gridStale||!f)return;
+fillPoseGrid();
+}
+/* The visitor clicked the grid: an idle refill would fight the interaction,
+   so a pose click clears the stale mark and the grid waits for the next
+   first-drop or idle window to refresh. */
+function clearGridStale(){
+gridStale=false;
+clearTimeout(gridIdle);
+var btns=document.querySelectorAll(".pose");
+for(var k=0;k<btns.length;k++)btns[k].classList.remove("stale");
+}
+/* One main-preview conversion. fillGrid selects whether the six thumbnails
+   re-run too: true on a first drop, false for option tweaks and pose clicks. */
+function convert(fillGrid){
 if(!f)return;
 /* take() raises the reveal flag only when a frame was already on screen; this
    drops it on exactly one request, and this is its only reader. */
 var gen=++seq,rl=sw;sw=0;
 busy(true);
-fillPoseGrid();
+if(fillGrid){gridStale=false;fillPoseGrid();}
+else markGridStale();
 request($("pose").value,function(r){
 if(gen!==seq)return;
 if(r&&r.err)fail(r.err);
@@ -584,32 +790,53 @@ return b<1024?b+" B":Math.round(b/1024)+" KB";
 function take(x){
 if(!x)return;
 $("err").hidden=true;
-if(x.size>MAX){fail(fmt(t("err.tooLarge"),{n:(x.size/MAX).toFixed(2)}));return;}
-if(x.type&&x.type!=="image/png"){fail(t("err.notPng"));return;}
+if(x.size>MAX){fail(fmt(t("err.tooLarge"),{n:(x.size/1048576).toFixed(2),max:maxLabel()}),false);return;}
+if(x.type&&x.type!=="image/png"){fail(t("err.notPng"),false);return;}
 var fr=new FileReader();
-fr.onerror=function(){fail(t("err.readFailed"));};
+fr.onerror=function(){fail(t("err.readFailed"),false);};
 fr.onload=function(){
 var d=sniff(fr.result);
-if(!d){fail(t("err.notPng"));return;}
+if(!d){fail(t("err.notPng"),false);return;}
 /* The one seam that gets the reveal: a new file replacing a frame that is
-   already painted. A first drop has nothing to reveal from. `painted` is read
-   before this drop nulls res, and it also remembers whether the conversion now
-   in flight was itself a first drop - without that, two files dropped in quick
-   succession would each see the other's cleared res and neither would reveal. */
+   already painted. A first drop has nothing to reveal from. The painted flag is
+   read before this drop nulls res, and it also remembers whether the conversion
+   now in flight was itself a first drop - without that, two files dropped in
+   quick succession would each see the other's cleared res and neither would
+   reveal. */
 sw=painted?1:0;painted=(res?1:0)||sw;
 f=x;res=null;$("save").disabled=true;$("meta").textContent="";
 var im=$("thumb"),u=URL.createObjectURL(x);
 im.onload=function(){URL.revokeObjectURL(u);};
 im.src=u;im.hidden=false;
 im.alt=(x.name||"skin.png")+" · "+d.w+"×"+d.h+" · "+sizeLabel(x.size);
-convert();
+convert(true);
 };
 fr.readAsArrayBuffer(x.slice(0,32));
 }
 function save(){
 var cv=$("out");
 if(!res||!cv.toBlob)return;
-cv.toBlob(function(b){
+/* Export the FITTED SPRITE at native pixel size, not the whole 800x800
+   canvas: the meta line reports dw×dh, and the file a visitor gets must be
+   the file the UI says it is. The sprite is recomposed at its native res.w ×
+   res.h (integer upscale by the same s the preview used), so the download is
+   crisp pixel art at the advertised size with the chosen background, instead
+   of a mostly-transparent 800x800 image. */
+var s=Math.max(1,Math.floor(O/Math.max(res.w,res.h)*FIT));
+var dw=res.w*s,dh=res.h*s;
+var ec=document.createElement("canvas");
+ec.width=dw;ec.height=dh;
+var eg=ec.getContext("2d");
+eg.imageSmoothingEnabled=false;
+var bg=$("bg").value;
+if(bg!=="transparent"){
+eg.fillStyle=$("bgColor").value||"#fff";
+if(bg==="circle"){
+eg.beginPath();eg.arc(dw/2,dh/2,Math.min(dw,dh)/2,0,Math.PI*2);eg.fill();
+}else eg.fillRect(0,0,dw,dh);
+}
+eg.drawImage(res.img,0,0,dw,dh);
+ec.toBlob(function(b){
 if(!b)return;
 var a=document.createElement("a"),u=URL.createObjectURL(b);
 a.href=u;
@@ -619,11 +846,12 @@ document.body.appendChild(a);a.click();
 setTimeout(function(){URL.revokeObjectURL(u);a.remove();},5000);
 },"image/png");
 }
-function soon(){if(!f)return;clearTimeout(tm);tm=setTimeout(convert,220);}
+function soon(){if(!f)return;clearTimeout(tm);tm=setTimeout(function(){convert(false);},220);}
 /* --- colour picker -------------------------------------------------------
-   The swatch sets #bgColor.value and fires a change on it, so every existing
-   consumer (draw(), the request body, the change listener) keeps working with
-   no idea that a custom UI wrote the value. */
+   Two fields (background and outline) share one implementation: a factory
+   binds a trigger, its palette and the hidden input that holds the value. The
+   input keeps its id, so draw(), the request body and the change listener keep
+   reading it as before, with no idea that a custom UI writes the value. */
 var PRESETS=[
 "#ffffff","#f2f2f2","#c9ccd1","#8f959e","#4a5057","#1a1d23","#000000","#2f6fed","#7aa2ff",
 "#e0533d","#f0913d","#f6c445","#3aa657","#2fb3a3","#7a5cff","#d14fb0","#f8f7f2","#1a3d6d"
@@ -636,29 +864,37 @@ if(!/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(v))return null;
 if(v.length===4)v="#"+v[1]+v[1]+v[2]+v[2]+v[3]+v[3];
 return v.toLowerCase();
 }
-function paintColorUI(){
-var v=$("bgColor").value||"#ffffff";
-$("cSwatch").style.background=v;
-$("cVal").textContent=v.toUpperCase();
-$("cEye").style.background=v;
-$("cHex").value=v;
-var cells=$("cGrid").children;
+/* showPicker opens the OS dialog without a synthetic click. Where it is missing
+   the click is the only path; where it throws (a picker is already open) there
+   is nothing to do - a second dialog must never be queued. */
+function openPicker(im){
+if(!im.showPicker){im.click();return;}
+try{im.showPicker();}catch(e){}
+}
+function makeColor(ids){
+var I=$(ids.i),T=$(ids.t),P=$(ids.p),G=$(ids.g),E=$(ids.e),H=$(ids.x),S=$(ids.s),V=$(ids.v);
+function paint(){
+var v=I.value||"#ffffff";
+S.style.background=v;
+V.textContent=v.toUpperCase();
+E.style.background=v;
+H.value=v;
+var cells=G.children;
 for(var k=0;k<cells.length;k++){
 cells[k].setAttribute("aria-pressed",cells[k].getAttribute("data-c")===v.toLowerCase()?"true":"false");
 }
 }
 /* Write the value and notify the rest of the page exactly once. */
-function setColor(v,silent){
+function set(v,silent){
 var n=normHex(v);
 if(!n)return false;
-if($("bgColor").value===n&&silent)return true;
-$("bgColor").value=n;
-paintColorUI();
-if(!silent)$("bgColor").dispatchEvent(new Event("change",{bubbles:true}));
+if(I.value===n&&silent)return true;
+I.value=n;
+paint();
+if(!silent)I.dispatchEvent(new Event("change",{bubbles:true}));
 return true;
 }
-function buildPalette(){
-var g=$("cGrid");
+function build(){
 for(var k=0;k<PRESETS.length;k++){
 (function(hex){
 var b=document.createElement("button");
@@ -667,46 +903,204 @@ b.setAttribute("data-c",hex);
 b.setAttribute("aria-pressed","false");
 b.style.background=hex;
 b.title=hex.toUpperCase();
-b.addEventListener("click",function(){setColor(hex);});
-g.appendChild(b);
+b.addEventListener("click",function(){set(hex);});
+G.appendChild(b);
 })(PRESETS[k]);
 }
-$("cHex").addEventListener("input",function(){
+H.addEventListener("input",function(){
+/* While the visitor is typing, VALIDATE but never rewrite: expanding the
+   3-digit shorthand mid-typing (#121 -> #112211) silently produced a colour
+   the visitor did not type, and writing the expanded value back moved the
+   caret and let maxlength=7 eat every further keystroke of a 6-digit entry.
+   The value is normalised on commit (blur / Enter / close) instead. */
 var n=normHex(this.value);
-this.setCustomValidity(n?"":"bad");
-if(n)setColor(n);
+/* A 4-char field is shorthand OR the first half of a 6-digit entry, so it is
+   not invalid yet either. */
+this.setCustomValidity(n||/^#?[0-9a-fA-F]{0,6}$/.test(this.value.trim())?"":"bad");
+if(n&&n.length===7&&this.value.trim().length>=7)set(n);
 });
-$("cEye").addEventListener("click",function(){$("bgColor").click();});
-$("bgColor").addEventListener("input",function(){paintColorUI();});
+H.addEventListener("change",function(){
+/* Commit: expand the shorthand and write the canonical value back. */
+if(normHex(this.value))set(this.value);
+});
+H.addEventListener("keydown",function(e){
+if(e.key==="Enter"){
+e.preventDefault();
+if(normHex(this.value))set(this.value);
+this.blur();
+}
+});
+E.addEventListener("click",function(){openPicker(I);});
+I.addEventListener("input",function(){paint();});
+}
+function toggle(open){
+var want=open==null?!P.classList.contains("open"):open;
+/* Closing must work even while disabled: disabling the field is what triggers
+   the close in the first place. */
+if(want&&T.disabled)return;
+/* Opening one popover closes every other: two open lists over one panel read
+   as a stuck UI. */
+if(want)closePops();
+P.classList.toggle("open",want);
+T.setAttribute("aria-expanded",want?"true":"false");
+if(want){
+var n=normHex(I.value);H.value=n||"";
+/* A stale :invalid state survives close/reopen around the refilled value:
+   the validity lives on the input, and refill() above wrote a perfectly
+   valid value without clearing it. Clearing here keeps the red border
+   honest - it reports THIS value, not the one from before the dialog
+   closed. */
+H.setCustomValidity("");
+/* Open upward when the trigger is in the lower half of the viewport: the
+   fields live at the bottom of the settings panel and the palette would
+   otherwise run off screen. */
+var tr=T.getBoundingClientRect();
+P.classList.toggle("up",tr.top>window.innerHeight*0.55);
+H.focus();
+}
 }
 /* The visible control is a button; the hidden input is the value holder. Both
    have to mirror "disabled", or the palette stays clickable while the colour it
    writes has no effect. */
-function setColorEnabled(on){
-$("bgColor").disabled=!on;
-$("cTrigger").disabled=!on;
-if(!on)togglePalette(false);
+function enabled(on){
+I.disabled=!on;
+T.disabled=!on;
+if(!on)toggle(false);
 }
-function togglePalette(open){
-var pop=$("cPop"),trig=$("cTrigger");
-if(trig.disabled)return;
-var want=open==null?pop.hidden:open;
-pop.hidden=!want;
-trig.setAttribute("aria-expanded",want?"true":"false");
+return{set:set,paint:paint,build:build,toggle:toggle,enabled:enabled,isOpen:function(){return P.classList.contains("open");}};
+}
+var C1,C2;
+function setColorEnabled(on){C1.enabled(on);}
+/* --- dropdowns -----------------------------------------------------------
+   The five option selects stay native only as value holders. The visible
+   control is a button plus an absolutely positioned list, so the open menu is
+   drawn by the page instead of the OS. Picking an item writes selectedIndex
+   and fires a change, exactly as the native control would, so request(),
+   save() and the delegated change handler keep working untouched. */
+var DROPIDS=["model","view","hatLayer","bg","outline"],dcur={};
+function dropBuild(id){
+var s=$(id),l=$(id+"L");
+l.innerHTML="";
+for(var k=0;k<s.options.length;k++){
+var o=document.createElement("span");
+o.id=id+"L"+k;
+o.setAttribute("role","option");
+o.setAttribute("aria-selected",k===s.selectedIndex?"true":"false");
+o.textContent=s.options[k].textContent;
+l.appendChild(o);
+}
+}
+/* Focus stays on the trigger, so aria-activedescendant is what tells assistive
+   tech which option the keyboard is on. */
+function dropCur(id){
+var l=$(id+"L"),t=$(id+"T"),opts=l.children,i=dcur[id],top;
+for(var k=0;k<opts.length;k++)opts[k].classList.toggle("cur",k===i);
+if(opts[i]){
+t.setAttribute("aria-activedescendant",opts[i].id);
+top=opts[i].offsetTop;
+if(top<l.scrollTop)l.scrollTop=top;
+else if(top+opts[i].offsetHeight>l.scrollTop+l.clientHeight)l.scrollTop=top+opts[i].offsetHeight-l.clientHeight;
+}
+}
+function dropSync(id){
+var s=$(id),v=$(id+"V");
+if(s.selectedIndex>=0)v.textContent=s.options[s.selectedIndex].textContent;
+}
+/* Re-read every selected option: applyCatalogue has just rewritten their text,
+   so this is what keeps the trigger labels in the new language. A list that is
+   open at the moment of the switch is rebuilt so it does not show the old
+   language under the new one. */
+function syncDrops(){
+for(var k=0;k<DROPIDS.length;k++){
+dropSync(DROPIDS[k]);
+if($(DROPIDS[k]+"L").classList.contains("open")){
+dropBuild(DROPIDS[k]);
+dropCur(DROPIDS[k]);
+}
+}
+}
+function dropToggle(id,open){
+var s=$(id),t=$(id+"T"),l=$(id+"L"),tr;
+var want=open==null?!l.classList.contains("open"):open;
+if(want&&t.disabled)return;
 if(want){
-var n=normHex($("bgColor").value);$("cHex").value=n||"";
-/* Open upward when the trigger is in the lower half of the viewport: the
-   palette lives at the bottom of the settings panel and would otherwise cover
-   the Convert button. */
-var tr=trig.getBoundingClientRect();
-pop.classList.toggle("up",tr.top>window.innerHeight*0.55);
-$("cHex").focus();
+closePops();
+dropBuild(id);
+dcur[id]=s.selectedIndex>=0?s.selectedIndex:0;
+tr=t.getBoundingClientRect();
+l.classList.toggle("up",tr.top>window.innerHeight*0.55);
+}
+l.classList.toggle("open",want);
+t.setAttribute("aria-expanded",want?"true":"false");
+if(want)dropCur(id);
+else t.removeAttribute("aria-activedescendant");
+}
+function dropPick(id,idx){
+var s=$(id);
+dropToggle(id,false);
+if(idx>=0&&idx<s.options.length&&s.selectedIndex!==idx){
+s.selectedIndex=idx;
+dropSync(id);
+s.dispatchEvent(new Event("change",{bubbles:true}));
+}
+$(id+"T").focus();
+}
+function closePops(){
+C1.toggle(false);
+C2.toggle(false);
+for(var k=0;k<DROPIDS.length;k++)dropToggle(DROPIDS[k],false);
+}
+function buildDrops(){
+for(var k=0;k<DROPIDS.length;k++){
+(function(id){
+$(id+"T").addEventListener("keydown",function(e){
+var key=e.key,l=$(id+"L"),open=l.classList.contains("open"),n;
+if(key==="ArrowDown"||key==="ArrowUp"){
+e.preventDefault();
+if(!open){dropToggle(id,true);return;}
+n=dcur[id]+(key==="ArrowDown"?1:-1);
+if(n<0)n=0;
+if(n>$(id).options.length-1)n=$(id).options.length-1;
+dcur[id]=n;dropCur(id);
+}else if(key==="Home"||key==="End"){
+if(!open)return;
+e.preventDefault();
+dcur[id]=key==="Home"?0:$(id).options.length-1;
+dropCur(id);
+}else if(key==="Enter"||key===" "){
+e.preventDefault();
+if(open)dropPick(id,dcur[id]);
+else dropToggle(id,true);
+}else if(key==="Tab"){
+dropToggle(id,false);
+}
+});
+})(DROPIDS[k]);
 }
 }
 
 (function init(){
 document.addEventListener("click",function(e){
 var t=e.target;
+/* The eye hands off to the native picker, whose synthetic click on the hidden
+   input bubbles here with the input as target. Closing the palette on it hid
+   the very control the visitor had just clicked, so that target is skipped. */
+if(t.id==="bgColor"||t.id==="olColor")return;
+var op=t.closest?t.closest("[role=option]"):null;
+if(op){
+var list=op.parentNode;
+dropPick(list.id.slice(0,-1),Array.prototype.indexOf.call(list.children,op));
+return;
+}
+var dt=t.closest?t.closest(".dtrigger"):null;
+if(dt){dropToggle(dt.id.slice(0,-1));return;}
+/* closest, not id: a click on the swatch or the hex text lands on a child of
+   the button and used to fall through to the close branch. */
+var ct=t.closest?t.closest(".ctrigger"):null;
+if(ct){if(ct.id==="olTrigger")C2.toggle();else C1.toggle();return;}
+/* Any other click that is not inside a popover closes every popover, whichever
+   action it goes on to perform. */
+if(!t.closest||(!t.closest(".cpop")&&!t.closest(".dlist")))closePops();
 /* A pose thumbnail selects that pose and re-converts just the main preview. */
 var pb=t.closest?t.closest(".pose"):null;
 if(pb){
@@ -714,7 +1108,9 @@ var want=pb.getAttribute("data-pose");
 if(want&&want!==$("pose").value){
 $("pose").value=want;
 syncPoseButtons();
-clearTimeout(tm);convert();
+/* The clicked cell already shows that pose; re-running all six thumbnails
+   for a selection was five wasted uploads. Only the main preview converts. */
+clearTimeout(tm);clearGridStale();convert(false);
 }
 return;
 }
@@ -722,28 +1118,43 @@ var lb=t.closest?t.closest(".lang"):null;
 if(lb){
 var want=lb.getAttribute("data-lang");
 if(want&&want!==lang){loadLang(want);}
-}else if(t.id==="cTrigger"){
-togglePalette();
-}else if(t.id==="convert"){clearTimeout(tm);convert();}
+}else if(t.id==="convert"){
+clearTimeout(tm);
+/* The retry button's action depends on the failure kind: a conversion
+   failure has a file and re-runs convert(); a take() rejection has none, so
+   "retry" means "pick a file again" - the dead-button behaviour that shipped
+   once. */
+if($("convert").dataset.canConvert)convert(true);
+else $("file").click();
+}
 else if(t.id==="save")save();
-else if(!t.closest||!t.closest("#cPop")){
-/* A click anywhere outside the popover closes it, which is what every other
-   popover on the web does. */
-togglePalette(false);
+});
+/* Escape closes whichever popover is open and returns focus to its trigger. */
+document.addEventListener("keydown",function(e){
+if(e.key!=="Escape")return;
+if(C1.isOpen()){C1.toggle(false);$("cTrigger").focus();return;}
+if(C2.isOpen()){C2.toggle(false);$("olTrigger").focus();return;}
+for(var k=0;k<DROPIDS.length;k++){
+if($(DROPIDS[k]+"L").classList.contains("open")){
+dropToggle(DROPIDS[k],false);$(DROPIDS[k]+"T").focus();return;
+}
 }
 });
-/* Escape closes the palette and returns focus to its trigger. */
-document.addEventListener("keydown",function(e){
-if(e.key==="Escape"&&!$("cPop").hidden){togglePalette(false);$("cTrigger").focus();}
-});
 /* One delegated handler for all controls: option changes re-convert
-   (debounced); the background never reaches the server, so it only redraws. */
+   (debounced); the background never reaches the server, so it only redraws.
+   outlineColor sits in the options JSON but is drawn by the server, so it
+   re-converts like any other option. */
 document.querySelector("main").addEventListener("change",function(e){
 var t=e.target;
 if(t.id==="bg")setColorEnabled(t.value!=="transparent");
+if(t.id==="outline")C2.enabled(t.value!=="0");
 if(t.id==="bg"||t.id==="bgColor"){if(res)meta(res);}
+else if(t.id==="olColor")soon();
 else if(t.tagName==="SELECT"){syncPoseButtons();soon();}
 });
+/* The native picker reports every drag as an input event. The background is
+   composited here, so it only redraws. The outline colour is drawn by the
+   server and converts on change, not while the picker is still being dragged. */
 document.querySelector("main").addEventListener("input",function(e){
 var t=e.target;
 if(t.id==="shading"){$("shOut").textContent=t.value;soon();}
@@ -764,11 +1175,14 @@ if(dt&&dt.files&&dt.files[0])take(dt.files[0]);
 });
 window.addEventListener("dragover",function(e){e.preventDefault();});
 window.addEventListener("drop",function(e){e.preventDefault();});
-$("bgColor").disabled=$("bg").value==="transparent";
+C1=makeColor({i:"bgColor",t:"cTrigger",p:"cPop",g:"cGrid",e:"cEye",x:"cHex",s:"cSwatch",v:"cVal"});
+C2=makeColor({i:"olColor",t:"olTrigger",p:"olPop",g:"olGrid",e:"olEye",x:"olHex",s:"olSwatch",v:"olVal"});
+C1.build();C2.build();
+C1.paint();C2.paint();
+buildDrops();
 setColorEnabled($("bg").value!=="transparent");
+C2.enabled($("outline").value!=="0");
 buildPoseGrid();
-buildPalette();
-paintColorUI();
 /* Reveal only after the catalogue is in place, so the Japanese fallback never
    flashes before the visitor's language. The catch inside loadLang guarantees
    the class is removed even when the request fails. */

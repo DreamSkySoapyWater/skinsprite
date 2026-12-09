@@ -291,7 +291,7 @@ func TestPayloadForUnknownLangFallsBack(t *testing.T) {
 	if err := Load(""); err != nil {
 		t.Fatal(err)
 	}
-	p := PayloadFor(Lang("zh-Hant"), Brand{})
+	p := PayloadFor(Lang("zh-Hant"), Brand{}, 1<<20)
 	if p.Lang != string(DefaultLang) {
 		t.Errorf("lang = %q, want %q", p.Lang, DefaultLang)
 	}

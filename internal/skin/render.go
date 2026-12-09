@@ -19,7 +19,8 @@ package skin
 //     blending straight-alpha over;
 //  4. grow the canvas by +2x+1 when an outer hat is actually visible, and by
 //     2*outline per axis when an outline is requested;
-//  5. outline last, with the existing AddOutline.
+//  5. outline last, with AddOutline in the measured default colour or with
+//     AddOutlineColor when Options.OutlineColor is set.
 //
 // The 12% Rec.601 desaturation is NOT here: DecodeSkin already applies it, and
 // applying it twice would be wrong.
@@ -30,6 +31,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"io"
 )
 
 // Wire enum values. These are the exact strings the service accepts; anything
@@ -66,6 +68,32 @@ const (
 	maxShading = 100
 )
 
+// Exported wire spellings for cross-package tests (the HTTP layer pins the
+// bundled page's enums to these); production code uses the unexported names.
+const (
+	WireModelAuto = wireModelAuto
+	WireModelWide = wireModelWide
+	WireModelSlim = wireModelSlim
+
+	WireViewRight = wireViewRight
+	WireViewLeft  = wireViewLeft
+
+	WirePoseStanding   = wirePoseStanding
+	WirePoseBothUp     = wirePoseBothUp
+	WirePoseBothLegsUp = wirePoseBothLegsUp
+	WirePoseOneUp      = wirePoseOneUp
+	WirePoseCrouching  = wirePoseCrouching
+	WirePoseHeadOnly   = wirePoseHeadOnly
+
+	WireHatOuter = wireHatOuter
+	WireHatFlat  = wireHatFlat
+	WireHatOff   = wireHatOff
+
+	WireBackgroundCircle      = wireBackgroundCircle
+	WireBackgroundSolid       = wireBackgroundSolid
+	WireBackgroundTransparent = wireBackgroundTransparent
+)
+
 // ErrInvalidOptions reports that an options JSON document (or an Options value
 // handed straight to Render) contains a value outside the wire enums. The HTTP
 // layer maps it to HTTP 400, like any other rejected conversion request.
@@ -76,8 +104,9 @@ var ErrInvalidOptions = errors.New("skin: invalid options")
 // The zero string is accepted everywhere and means "not supplied": Model
 // defaults to auto, View to right, Pose to standing and HatLayer to outer, the
 // first entry of each wire enum (and the default the bundled web UI starts
-// with). Outline and Shading are validated, not defaulted, so an out-of-range
-// number is an error rather than a silent clamp.
+// with). OutlineColor's zero value means the measured outline colour
+// rgb(18,17,20). Outline and Shading are validated, not defaulted, so an
+// out-of-range number is an error rather than a silent clamp.
 type Options struct {
 	Model    string // auto|wide|slim
 	View     string // right|left
@@ -85,6 +114,11 @@ type Options struct {
 	HatLayer string // outer|flat|off
 	Outline  int    // 0|1|2
 	Shading  int    // 0..100
+	// OutlineColor is the silhouette outline colour as "#rrggbb" (exactly
+	// seven characters, six hex digits, case-insensitive). The empty string is
+	// the measured default rgb(18,17,20). It is accepted regardless of Outline
+	// and only affects pixels when Outline > 0.
+	OutlineColor string
 }
 
 // parseWireOptions is the on-the-wire shape of the options document. Every
@@ -93,13 +127,14 @@ type Options struct {
 // "background" object the server is documented to ignore, and future clients
 // may add more.
 type parseWireOptions struct {
-	Model      *string `json:"model"`
-	View       *string `json:"view"`
-	Pose       *string `json:"pose"`
-	HatLayer   *string `json:"hatLayer"`
-	Outline    *int    `json:"outline"`
-	Shading    *int    `json:"shading"`
-	Background *struct {
+	Model        *string `json:"model"`
+	View         *string `json:"view"`
+	Pose         *string `json:"pose"`
+	HatLayer     *string `json:"hatLayer"`
+	Outline      *int    `json:"outline"`
+	Shading      *int    `json:"shading"`
+	OutlineColor *string `json:"outlineColor"`
+	Background   *struct {
 		Mode  *string `json:"mode"`
 		Color *string `json:"color"`
 	} `json:"background"`
@@ -110,10 +145,16 @@ type parseWireOptions struct {
 //
 // An empty document means "all defaults". A field that is present must carry a
 // value from its enum: model, view, pose, hatLayer, outline and shading are all
-// checked, and an unknown value is an error wrapping ErrInvalidOptions. The
-// background object, if present, is ignored: the reference service is measured
-// to return byte-identical PNGs for all three background modes (docs/design-notes.md,
-// "背景服务端忽略").
+// checked, outlineColor must be "#rrggbb" when present, and an unknown value is
+// an error wrapping ErrInvalidOptions. The background object, if present, is
+// ignored: the reference service is measured to return byte-identical PNGs for
+// all three background modes (docs/design-notes.md, "背景服务端忽略").
+//
+// The document must be a JSON object: a bare `null` is not "all defaults" but a
+// malformed request, and any bytes after the object ("{} }", "{}x") are
+// rejected. Both checks exist because a client bug that appends junk to the
+// options would otherwise be silently widened into a legal request that shares
+// a clean request's ETag, and nobody would ever see the bug.
 func ParseOptions(raw []byte) (Options, error) {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return Options{}, nil
@@ -122,6 +163,18 @@ func ParseOptions(raw []byte) (Options, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	if err := dec.Decode(&w); err != nil {
 		return Options{}, fmt.Errorf("%w: %v", ErrInvalidOptions, err)
+	}
+	// A bare "null" decodes into the zero struct without error; the wire
+	// contract is an object, so reject it before it reads as "all defaults".
+	if w == (parseWireOptions{}) && !bytes.Contains(bytes.TrimSpace(raw), []byte("{")) {
+		return Options{}, fmt.Errorf("%w: options must be a JSON object", ErrInvalidOptions)
+	}
+	// Trailing bytes: dec.More() only peeks for another ARRAY/OBJECT element, so
+	// a stray closing delimiter ("{} }") slips past it. Decoding once more and
+	// requiring io.EOF rejects any trailing byte, of any shape.
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		return Options{}, fmt.Errorf("%w: trailing data after the options object", ErrInvalidOptions)
 	}
 	var opts Options
 	if w.Model != nil {
@@ -142,6 +195,9 @@ func ParseOptions(raw []byte) (Options, error) {
 	if w.Shading != nil {
 		opts.Shading = *w.Shading
 	}
+	if w.OutlineColor != nil {
+		opts.OutlineColor = *w.OutlineColor
+	}
 	// A field that is PRESENT must carry a real enum value. resolve treats ""
 	// as "not supplied", which is right for a hand-built Options value but
 	// wrong for the wire: an explicit empty string is not on any enum.
@@ -153,6 +209,7 @@ func ParseOptions(raw []byte) (Options, error) {
 		{"view", w.View},
 		{"pose", w.Pose},
 		{"hatLayer", w.HatLayer},
+		{"outlineColor", w.OutlineColor},
 	}
 	if w.Background != nil {
 		present = append(present, struct {
@@ -175,10 +232,6 @@ func ParseOptions(raw []byte) (Options, error) {
 		default:
 			return Options{}, fmt.Errorf("%w: background.mode %q", ErrInvalidOptions, *w.Background.Mode)
 		}
-	}
-	// Reject trailing data ("{}{}"), which json.Decoder would otherwise ignore.
-	if dec.More() {
-		return Options{}, fmt.Errorf("%w: trailing data after the options object", ErrInvalidOptions)
 	}
 	if _, err := opts.resolve(); err != nil {
 		return Options{}, err
@@ -223,6 +276,11 @@ type resolved struct {
 	hat        hatMode
 	outline    int
 	shading    int
+	// outlineColor is the parsed Options.OutlineColor, valid only when
+	// hasOutlineColor is true. A supplied colour equal to the measured default
+	// is still "supplied": it renders identically through AddOutlineColor.
+	outlineColor    [3]uint8
+	hasOutlineColor bool
 }
 
 // resolve validates the option strings against the wire enums and maps them to
@@ -280,7 +338,49 @@ func (o Options) resolve() (resolved, error) {
 	if o.Shading < 0 || o.Shading > maxShading {
 		return r, fmt.Errorf("%w: shading %d is outside 0..%d", ErrInvalidOptions, o.Shading, maxShading)
 	}
+	// The outline colour is accepted whatever Outline is: the value is legal on
+	// the wire and only becomes pixels when an outline is drawn.
+	if o.OutlineColor != "" {
+		rgb, ok := parseOutlineColor(o.OutlineColor)
+		if !ok {
+			return r, fmt.Errorf("%w: outlineColor %q is not #rrggbb", ErrInvalidOptions, o.OutlineColor)
+		}
+		r.outlineColor, r.hasOutlineColor = rgb, true
+	}
 	return r, nil
+}
+
+// parseOutlineColor parses the outlineColor wire value: exactly seven
+// characters, '#' followed by six hex digits, case-insensitive. The 3-digit
+// shorthand and the 8-digit alpha form are deliberately rejected: the wire
+// contract has one spelling, so there is one spelling to validate.
+func parseOutlineColor(s string) ([3]uint8, bool) {
+	var rgb [3]uint8
+	if len(s) != 7 || s[0] != '#' {
+		return rgb, false
+	}
+	for i := 0; i < 3; i++ {
+		hi, ok1 := hexDigit(s[1+i*2])
+		lo, ok2 := hexDigit(s[2+i*2])
+		if !ok1 || !ok2 {
+			return rgb, false
+		}
+		rgb[i] = hi<<4 | lo
+	}
+	return rgb, true
+}
+
+// hexDigit decodes one hexadecimal digit, accepting both cases.
+func hexDigit(c byte) (uint8, bool) {
+	switch {
+	case '0' <= c && c <= '9':
+		return c - '0', true
+	case 'a' <= c && c <= 'f':
+		return c - 'a' + 10, true
+	case 'A' <= c && c <= 'F':
+		return c - 'A' + 10, true
+	}
+	return 0, false
 }
 
 // Render composes the sprite for one 64x64 normalised skin buffer. The buffer
@@ -317,7 +417,11 @@ func Render(px *image.NRGBA, opts Options) (out *image.NRGBA, detected Model, er
 		blitFace(px, dst, f)
 	}
 	if r.outline > 0 {
-		dst = AddOutline(dst, r.outline)
+		if r.hasOutlineColor {
+			dst = AddOutlineColor(dst, r.outline, r.outlineColor[0], r.outlineColor[1], r.outlineColor[2])
+		} else {
+			dst = AddOutline(dst, r.outline)
+		}
 	}
 	return dst, model, nil
 }
@@ -376,7 +480,7 @@ func rolePartName(role partRole, v viewMode) string {
 	panic("skin: undefined part role")
 }
 
-// sideFace returns the box face the camera sees on the side of a part. The two
+// sideFace resolves which side face the camera sees for a given view. The two
 // side faces are never called right/left (parts.go): view=right samples sideA
 // and view=left samples sideB, which is the whole of the documented view=left
 // semantics. Mirroring the finished sprite instead would be wrong, because the
@@ -391,10 +495,11 @@ func sideFace(v viewMode) Face {
 // Measured ambient-occlusion tiers, in per-mille at shading=100.
 //
 // The complete per-pixel map was captured from the reference by painting the
-// whole skin flat white and sending shading=0 and shading=100
-// (per-pixel AO capture of the reference, described in docs/parity.md). Across all six poses exactly five
-// values ever appear: 740, 780, 920, 980 and 1000. Reading the standing map
-// (22x32, view=right) column by column:
+// whole skin flat white and sending shading=0 and shading=100 - the `ao`
+// subcommand of tools/probe regenerates this evidence against the live
+// reference (docs/parity.md describes the method). Across all six poses
+// exactly five values ever appear: 740, 780, 920, 980 and 1000. Reading the
+// standing map (22x32, view=right) column by column:
 //
 //	head front  x6..21 y0..15   flat 1000, all sixteen rows
 //	head side   x0..5  y0..15   flat 780
@@ -409,7 +514,7 @@ func sideFace(v viewMode) Face {
 // UPWARD in that pose, not at the part's normal front tier. In standing and
 // crouching that resolves to 780 for the whole row; in the arms-up poses the
 // raised limbs expose their bottom faces and that row splits into 740 (the
-// raised arms) and 980 (the torso) as measured in ao.log's pose_both-up.
+// raised arms) and 980 (the torso), per the pose_both-up capture.
 //
 // It is NOT a box top face being sampled: a per-face probe that paints only the
 // up rectangle yields an empty bounding box for all twelve parts
@@ -519,16 +624,14 @@ func shadeGain(base, shading int) int {
 	return 1000 - (1000-base)*shading/100
 }
 
-// partGeom is where one part lands in sprite coordinates, for one pose.
-//
-// front and side are destination rectangles in the pose's own canvas space
-// (before the outer-hat offset and the view mirror). A zero rectangle means the
-// face is not visible in that pose. The rectangles are already pre-clipped: the
-// torso's side face, for example, is the one-column sliver between the torso
-// front and the near arm, not the full three-column side. Keeping the clip in
-// the table rather than clipping at draw time is what keeps the sliver alive
-// regardless of paint order.
 // faceGeom is one box face of one part, placed in sprite coordinates.
+//
+// dst is in the pose's own canvas space, before the outer-hat offset and the
+// view mirror; a zero rectangle means the face is not visible in that pose.
+// The rectangles are already pre-clipped: the torso's side face, for example,
+// is the one-column sliver between the torso front and the near arm, not the
+// full three-column side. Keeping the clip in the table rather than clipping at
+// draw time is what keeps the sliver alive regardless of paint order.
 //
 // A part is NOT "front plus one side" in every pose. Standing is, but the
 // non-standing poses expose different faces: both-up shows the near arm's
@@ -626,7 +729,7 @@ type poseSpec struct {
 // before (buildFrame). That is also why the sliver is pre-clipped to a single
 // column here: its full depth would paint over the front.
 func baseParts(v viewMode) [numRoles]partGeom {
-	side := sideFaceFor(v)
+	side := sideFace(v)
 	mk := func(front, sideRect Rect) partGeom {
 		g := partGeom{faces: make([]faceGeom, 0, 2)}
 		if !front.empty() {
@@ -666,14 +769,6 @@ func paintOrder(p poseMode) []partRole {
 	return []partRole{roleFarLeg, roleFarArm, roleTorso, roleNearLeg, roleNearArm, roleHead}
 }
 
-// sideFaceFor resolves which side face the camera sees for a given view.
-func sideFaceFor(v viewMode) Face {
-	if v == viewLeft {
-		return FaceSideB
-	}
-	return FaceSideA
-}
-
 // placeFace rewrites one face of a part: same face, new destination rect.
 func placeFace(g partGeom, f Face, dst Rect) partGeom {
 	out := g
@@ -684,41 +779,6 @@ func placeFace(g partGeom, f Face, dst Rect) partGeom {
 			out.faces[i].dst = dst
 		}
 	}
-	return out
-}
-
-// swapFace replaces one face with another (e.g. the far arm showing its left
-// face instead of its front), keeping the destination rect.
-func swapFace(g partGeom, from, to Face) partGeom {
-	out := g
-	out.faces = make([]faceGeom, len(g.faces))
-	copy(out.faces, g.faces)
-	for i := range out.faces {
-		if out.faces[i].face == from {
-			out.faces[i].face = to
-		}
-	}
-	return out
-}
-
-// dropFace removes a face entirely.
-func dropFace(g partGeom, f Face) partGeom {
-	out := g
-	out.faces = make([]faceGeom, 0, len(g.faces))
-	for _, fg := range g.faces {
-		if fg.face != f {
-			out.faces = append(out.faces, fg)
-		}
-	}
-	return out
-}
-
-// addFace appends a face at the end of the part's paint order.
-func addFace(g partGeom, f Face, dst Rect) partGeom {
-	out := g
-	out.faces = make([]faceGeom, len(g.faces), len(g.faces)+1)
-	copy(out.faces, g.faces)
-	out.faces = append(out.faces, faceGeom{face: f, dst: dst})
 	return out
 }
 
@@ -767,8 +827,7 @@ func poseLayout(p poseMode, v viewMode) poseSpec {
 	// The probe also says which faces DISAPPEAR: both-up draws no arm front at
 	// all (the raised near arm shows a bottom face, the raised far arm shows its
 	// left face), which is why the arms are rebuilt rather than nudged.
-	side := sideFaceFor(v)
-	_ = side
+	side := sideFace(v)
 
 	switch p {
 	case poseBothUp:
