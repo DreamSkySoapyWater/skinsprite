@@ -745,6 +745,7 @@ for(var k=0;k<btns.length;k++)btns[k].classList.add("stale");
 function refillGridIfStale(){
 clearTimeout(gridIdle);
 if(!gridStale||!f)return;
+clearGridStale();
 fillPoseGrid();
 }
 /* The visitor clicked the grid: an idle refill would fight the interaction,
